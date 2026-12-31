@@ -7,9 +7,9 @@ import {
   ScrollView,
   Text,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
@@ -61,7 +61,7 @@ function TrackForm({ habit }: { habit: Habit }) {
 
       router.back();
     } catch (error: any) {
-      Alert.alert("Error logging habit:", error.message);
+      Alert.alert("Couldn't log this habit", error.message);
     } finally {
       setIsSaving(false);
     }

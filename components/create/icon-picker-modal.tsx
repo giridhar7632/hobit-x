@@ -175,14 +175,17 @@ export function IconPickerModal({
           <TouchableOpacity
             activeOpacity={0.7}
             onPress={onClose}
-            className="w-9 h-9 rounded-xl items-center justify-center bg-black/[0.04] dark:bg-white/[0.06]"
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Close icon picker"
+            className="w-11 h-11 rounded-xl items-center justify-center bg-black/[0.04] dark:bg-white/[0.06]"
           >
             <ChevronIcon direction="left" size={20} color={textColor} />
           </TouchableOpacity>
-          <Text className="font-pbold text-lg text-neutral-900 dark:text-neutral-100">
+          <Text accessibilityRole="header" className="font-pbold text-lg text-neutral-900 dark:text-neutral-100">
             Choose an icon
           </Text>
-          <View className="w-9" />
+          <View className="w-11" />
         </View>
 
         {/* Search Bar */}
@@ -197,7 +200,7 @@ export function IconPickerModal({
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder="Search icons..."
-              placeholderTextColor={isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)'}
+              placeholderTextColor={isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)'}
               className="font-pmedium flex-1 text-sm py-0 text-neutral-900 dark:text-neutral-100"
               clearButtonMode="while-editing"
             />
@@ -231,7 +234,7 @@ export function IconPickerModal({
                   style={{
                     color: activeCategory === 'ALL' ? countTextActive : countTextInactive,
                   }}
-                  className="text-[11px] font-psemibold"
+                  className="text-xs font-psemibold"
                 >
                   {ALL_UNIQUE_ICONS.length}
                 </Text>
@@ -260,7 +263,7 @@ export function IconPickerModal({
                       style={{
                         color: isSelected ? countTextActive : countTextInactive,
                       }}
-                      className="text-[11px] font-psemibold"
+                      className="text-xs font-psemibold"
                     >
                       {cat.icons.length}
                     </Text>
@@ -279,7 +282,7 @@ export function IconPickerModal({
         >
           {displayedIcons.length === 0 ? (
             <View className="py-16 items-center">
-              <Text className="font-pregular text-sm text-neutral-400 dark:text-neutral-500">
+              <Text className="font-pregular text-sm text-neutral-500 dark:text-neutral-400">
                 No icons found for &quot;{searchQuery}&quot;
               </Text>
             </View>

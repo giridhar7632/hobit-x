@@ -112,7 +112,7 @@ export function StepGoal({
             >
               Just complete it
             </Text>
-            <Text className="font-pregular text-xs text-neutral-400 dark:text-neutral-500">
+            <Text className="font-pregular text-xs text-neutral-500 dark:text-neutral-400">
               Simply check it off when done
             </Text>
           </View>
@@ -161,7 +161,7 @@ export function StepGoal({
             >
               Track time
             </Text>
-            <Text className="font-pregular text-xs text-neutral-400 dark:text-neutral-500">
+            <Text className="font-pregular text-xs text-neutral-500 dark:text-neutral-400">
               Set a duration for this habit
             </Text>
           </View>
@@ -215,7 +215,7 @@ export function StepGoal({
             >
               Track quantity
             </Text>
-            <Text className="font-pregular text-xs text-neutral-400 dark:text-neutral-500">
+            <Text className="font-pregular text-xs text-neutral-500 dark:text-neutral-400">
               Set a measurable target
             </Text>
           </View>
@@ -233,7 +233,7 @@ export function StepGoal({
 
       {completionType === 'time' && (
         <View className="gap-2.5 mt-1">
-          <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-400 dark:text-neutral-500 pl-1">
+          <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-500 dark:text-neutral-400 pl-1">
             HOW LONG?
           </Text>
 
@@ -251,7 +251,7 @@ export function StepGoal({
               maxLength={4}
               onFocus={onFocusPlannedMinutes}
             />
-            <Text className="font-psemibold text-sm ml-2 text-neutral-400 dark:text-neutral-500">
+            <Text className="font-psemibold text-sm ml-2 text-neutral-500 dark:text-neutral-400">
               minutes
             </Text>
           </View>
@@ -292,7 +292,7 @@ export function StepGoal({
 
       {completionType === 'quantity' && (
         <View className="gap-2.5 mt-1">
-          <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-400 dark:text-neutral-500 pl-1">
+          <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-500 dark:text-neutral-400 pl-1">
             TARGET & UNIT
           </Text>
 
@@ -310,7 +310,7 @@ export function StepGoal({
               maxLength={5}
               onFocus={onFocusTargetValue}
             />
-            <Text className="font-psemibold text-sm ml-2 text-neutral-400 dark:text-neutral-500">
+            <Text className="font-psemibold text-sm ml-2 text-neutral-500 dark:text-neutral-400">
               {targetUnit || 'units'}
             </Text>
           </View>

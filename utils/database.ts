@@ -87,7 +87,7 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
 }
 
 // Additive column migrations — safe to re-run (silently skips if column exists)
-const columnMigrations = [
+export const columnMigrations = [
   `ALTER TABLE habits ADD COLUMN time_of_day TEXT DEFAULT 'anytime'`,
   `ALTER TABLE habits ADD COLUMN icon TEXT`,
   `ALTER TABLE habits ADD COLUMN sort_order INTEGER DEFAULT 0`,
@@ -116,14 +116,5 @@ export async function initDatabase() {
       // Column already exists — safe to ignore
     }
   }
-
-  // Recalculate streaks on app startup
-  await db.runAsync(
-    `UPDATE habits SET current_streak = 0 
-     WHERE current_streak > 0 
-     AND (
-       (last_active_date IS NOT NULL AND DATE(last_active_date) < DATE('now', '-1 day'))
-       OR (last_active_date IS NULL AND last_completed_date IS NOT NULL AND DATE(last_completed_date) < DATE('now', '-1 day'))
-     )`
-  );
+  // Streaks are recomputed from history after init (see recomputeAllHabitStats).
 }

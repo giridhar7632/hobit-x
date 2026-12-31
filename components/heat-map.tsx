@@ -1,166 +1,134 @@
+import React, { useMemo, useState } from 'react';
+import { Text, TouchableOpacity, View } from 'react-native';
+
 import { useAppTheme } from '@/context/theme-context';
-import { isHabitScheduledForDate } from '@/utils/actions';
-import { CustomAlert as Alert } from '@/utils/custom-alert';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { getLocalDateISO, parseLocalDate } from '@/utils/dates';
+import { buildHeatmapGrid, HEATMAP_STATE_LABEL, HeatmapCell, HeatmapCellState } from '@/utils/heatmap';
 import { Habit } from '@/utils/types';
-import React, { useMemo } from 'react';
-import { Dimensions, Text, TouchableOpacity, useColorScheme, View } from 'react-native';
 
-const { width } = Dimensions.get('window');
 const WEEKS_TO_SHOW = 14;
-const GAP_SIZE = 4;
-const PADDING = 32;
-
-const availableWidth = width - PADDING - (GAP_SIZE * (WEEKS_TO_SHOW - 1));
-const SQUARE_SIZE = Math.floor(availableWidth / WEEKS_TO_SHOW);
-
-const formatDate = (date: Date) => {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-};
-
-interface HeatmapDateEntry {
-    date: string;
-    status: string;
-}
+const GAP = 4;
+const LABEL_COLUMN = 26;
+const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'];
 
 interface HeatmapProps {
-    completedDates: HeatmapDateEntry[];
-    habit?: Habit | null;
-    onDayPress?: (dateStr: string, status: string | null, displayDate: string) => void;
+  completedDates: { date: string; status: string }[];
+  habit: Habit;
+  /** Called for days that can be logged or changed. */
+  onDayPress: (cell: HeatmapCell) => void;
 }
 
-export default function Heatmap({ completedDates = [], habit, onDayPress }: HeatmapProps) {
-    const { activeColor } = useAppTheme();
-    const colorScheme = useColorScheme();
-    const isDark = colorScheme === 'dark';
+export function formatDayLabel(dateISO: string): string {
+  return parseLocalDate(dateISO).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+}
 
-    const dateStatusMap = useMemo(() => {
-        const map = new Map<string, string>();
-        for (const entry of completedDates) {
-            map.set(entry.date, entry.status);
-        }
-        return map;
-    }, [completedDates]);
+export default function Heatmap({ completedDates, habit, onDayPress }: HeatmapProps) {
+  const { activeColor } = useAppTheme();
+  const theme = useThemeColors();
+  const [width, setWidth] = useState(0);
+  const todayISO = getLocalDateISO();
 
-    const columns = useMemo(() => {
-        const today = new Date();
-        const daysData = [];
+  const columns = useMemo(
+    () => buildHeatmapGrid(habit, completedDates, todayISO, WEEKS_TO_SHOW),
+    [habit, completedDates, todayISO]
+  );
 
-        for (let i = (WEEKS_TO_SHOW * 7) - 1; i >= 0; i--) {
-            const d = new Date();
-            d.setDate(today.getDate() - i);
-            const dateString = formatDate(d);
+  const size = width > 0 ? Math.floor((width - LABEL_COLUMN - GAP * (WEEKS_TO_SHOW - 1)) / WEEKS_TO_SHOW) : 0;
+  const accent = activeColor.accent;
+  const emptyFill = theme.isDark ? '#2C2D31' : '#E4E6EA';
 
-            // If habit is provided, check if this day is scheduled.
-            // Unscheduled days are completely excluded from the heatmap.
-            const isScheduled = habit ? isHabitScheduledForDate(habit, dateString) : true;
-            if (!isScheduled) continue;
+  const styleFor = (state: HeatmapCellState) => {
+    switch (state) {
+      case 'done':
+        return { backgroundColor: accent };
+      case 'partial':
+        return { backgroundColor: `${accent}66` };
+      case 'skipped':
+        return { backgroundColor: `${accent}25`, borderWidth: 1.5, borderColor: `${accent}AA`, borderStyle: 'dashed' as const };
+      case 'missed':
+        return { backgroundColor: emptyFill };
+      case 'pending':
+        return { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: accent };
+      case 'off':
+        return { backgroundColor: emptyFill, opacity: 0.3 };
+      case 'future':
+        return { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.border };
+    }
+  };
 
-            const status = dateStatusMap.get(dateString);
+  const legend: { state: HeatmapCellState; label: string }[] = [
+    { state: 'done', label: 'Done' },
+    { state: 'skipped', label: 'Skipped' },
+    { state: 'missed', label: 'Missed' },
+    { state: 'off', label: 'Off day' },
+  ];
 
-            daysData.push({
-                dateString,
-                displayDate: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-                status: status || null,
-            });
-        }
+  return (
+    <View className="w-full" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {size > 0 && (
+        <>
+          <View className="flex-row" style={{ marginLeft: LABEL_COLUMN, gap: GAP, marginBottom: 4 }} importantForAccessibility="no-hide-descendants">
+            {columns.map((col) => (
+              <View key={col.weekStart} style={{ width: size }}>
+                {col.monthLabel ? (
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.2}
+                    className="font-pmedium text-xs"
+                    style={{ color: theme.textMuted, width: size * 3 }}
+                  >
+                    {col.monthLabel}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
 
-        // Group into columns of up to 7 for visual layout
-        const weeks = [];
-        for (let i = 0; i < daysData.length; i += 7) {
-            weeks.push(daysData.slice(i, i + 7));
-        }
+          <View className="flex-row" style={{ gap: GAP }}>
+            <View style={{ width: LABEL_COLUMN - GAP, gap: GAP }} importantForAccessibility="no-hide-descendants">
+              {WEEKDAY_LABELS.map((l, i) => (
+                <Text
+                  key={i}
+                  maxFontSizeMultiplier={1.1}
+                  className="font-pmedium"
+                  style={{ height: size, fontSize: Math.min(12, size * 0.6), lineHeight: size, color: theme.textMuted }}
+                >
+                  {l}
+                </Text>
+              ))}
+            </View>
 
-        return weeks;
-    }, [dateStatusMap, habit]);
-
-    const handleSquarePress = (day: any) => {
-        if (onDayPress) {
-            onDayPress(day.dateString, day.status, day.displayDate);
-        } else {
-            if (day.status === 'Completed') {
-                Alert.alert(day.displayDate, 'Completed');
-            } else if (day.status === 'Skipped') {
-                Alert.alert(day.displayDate, 'Skipped');
-            } else {
-                Alert.alert(day.displayDate, 'No activity');
-            }
-        }
-    };
-
-    return (
-        <View className="w-full">
-            <View
-                className="flex-row px-4"
-                style={{ gap: GAP_SIZE, justifyContent: 'flex-end' }}
-            >
-                {columns.map((week, weekIndex) => (
-                    <View key={weekIndex} style={{ gap: GAP_SIZE }}>
-                        {week.map((day) => {
-                            const isCompleted = day.status === 'Completed';
-                            const isSkipped = day.status === 'Skipped';
-
-                            let bgColor: string;
-                            let borderColor: string;
-                            let opacity = 1;
-
-                            if (isCompleted) {
-                                bgColor = activeColor.accent;
-                                borderColor = 'transparent';
-                                opacity = 1;
-                            } else if (isSkipped) {
-                                bgColor = `${activeColor.accent}25`;
-                                borderColor = `${activeColor.accent}70`;
-                                opacity = 1;
-                            } else {
-                                bgColor = isDark ? '#262626' : '#e5e5e5';
-                                borderColor = 'transparent';
-                                opacity = 0.4;
-                            }
-
-                            return (
-                                <TouchableOpacity
-                                    key={day.dateString}
-                                    onPress={() => handleSquarePress(day)}
-                                    style={{
-                                        width: SQUARE_SIZE,
-                                        height: SQUARE_SIZE,
-                                        borderRadius: SQUARE_SIZE * 0.25,
-                                        backgroundColor: bgColor,
-                                        borderColor: borderColor,
-                                        borderWidth: isSkipped ? 1 : 0,
-                                        borderStyle: isSkipped ? 'dashed' : 'solid',
-                                        opacity,
-                                    }}
-                                />
-                            );
-                        })}
-                    </View>
+            {columns.map((col) => (
+              <View key={col.weekStart} style={{ gap: GAP }}>
+                {col.cells.map((cell) => (
+                  <TouchableOpacity
+                    key={cell.date}
+                    disabled={!cell.actionable}
+                    onPress={() => onDayPress(cell)}
+                    hitSlop={{ top: GAP / 2, bottom: GAP / 2, left: GAP / 2, right: GAP / 2 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${formatDayLabel(cell.date)}, ${HEATMAP_STATE_LABEL[cell.state]}`}
+                    accessibilityState={{ disabled: !cell.actionable }}
+                    style={[{ width: size, height: size, borderRadius: size * 0.25 }, styleFor(cell.state)]}
+                  />
                 ))}
-            </View>
+              </View>
+            ))}
+          </View>
 
-            <View className="flex-row justify-end items-center px-4 mt-3 gap-2">
-                <Text className="text-xs font-pmedium opacity-50 dark:text-neutral-400">Missed</Text>
-                <View style={{ width: SQUARE_SIZE * 0.75, height: SQUARE_SIZE * 0.75 }} className="rounded-sm bg-neutral-200 dark:bg-neutral-800 opacity-40" />
-
-                <View
-                    style={{
-                        width: SQUARE_SIZE * 0.75,
-                        height: SQUARE_SIZE * 0.75,
-                        backgroundColor: `${activeColor.accent}25`,
-                        borderColor: `${activeColor.accent}70`,
-                        borderWidth: 1,
-                        borderStyle: 'dashed',
-                    }}
-                    className="rounded-sm"
-                />
-                <Text className="text-xs font-pmedium opacity-50 dark:text-neutral-400">Skipped</Text>
-
-                <View style={{ width: SQUARE_SIZE * 0.75, height: SQUARE_SIZE * 0.75, backgroundColor: activeColor.accent }} className="rounded-sm" />
-                <Text className="text-xs font-pmedium opacity-50 dark:text-neutral-400">Done</Text>
-            </View>
-        </View>
-    );
+          <View className="flex-row flex-wrap justify-end items-center mt-3 gap-x-3 gap-y-1" importantForAccessibility="no-hide-descendants">
+            {legend.map(({ state, label }) => (
+              <View key={state} className="flex-row items-center gap-1.5">
+                <View style={[{ width: 12, height: 12, borderRadius: 3 }, styleFor(state)]} />
+                <Text maxFontSizeMultiplier={1.3} className="text-xs font-pmedium" style={{ color: theme.textMuted }}>
+                  {label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
+    </View>
+  );
 }

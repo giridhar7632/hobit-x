@@ -1,18 +1,23 @@
 import * as Haptics from 'expo-haptics';
-import React, { useMemo, useState } from 'react';
-import {
-  Text,
-  TouchableOpacity,
-  View
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, Linking, Text, TouchableOpacity, View } from 'react-native';
 
 import { StepSummary } from '@/components/create/step-summary';
 import { CustomTimePicker } from '@/components/time-picker';
 import FormInput from '@/components/ui/form-input';
+import Button from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
 import { CustomSwitch } from '@/components/ui/switch';
 import { getContrastTextColor } from '@/constants/habit-colors';
-import { ClockIcon } from '@/constants/icons';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { BellIcon, CancelIcon, ClockIcon } from '@/constants/icons';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import {
+  areRemindersEnabled,
+  decideReminderToggle,
+  getNotificationPermission,
+  PermissionState,
+  requestNotificationPermissions,
+} from '@/utils/notifications';
 
 interface StepReminderProps {
   notify: boolean;
@@ -71,10 +76,68 @@ export function StepReminder({
   const [isTimePickerVisible, setIsTimePickerVisible] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
 
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const theme = useThemeColors();
+  const isDark = theme.isDark;
+  const textColor = theme.textPrimary;
 
-  const textColor = isDark ? '#ECEDEE' : '#11181C';
+  // Permission is asked here, when the user turns reminders on, never at launch.
+  const [permission, setPermission] = useState<PermissionState | null>(null);
+  const [prompt, setPrompt] = useState<'explain' | 'blocked' | null>(null);
+  const [appRemindersOn, setAppRemindersOn] = useState(true);
+
+  const refreshPermission = useCallback(async () => {
+    const p = await getNotificationPermission();
+    setPermission(p);
+    setAppRemindersOn(await areRemindersEnabled());
+    return p;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getNotificationPermission(), areRemindersEnabled()]).then(([p, on]) => {
+      if (cancelled) return;
+      setPermission(p);
+      setAppRemindersOn(on);
+    });
+    // Coming back from the Settings app may have changed the permission.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refreshPermission().then((p) => {
+          if (p === 'granted') setPrompt(null);
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
+  }, [refreshPermission]);
+
+  const handleToggle = async (next: boolean) => {
+    if (!next) {
+      setPrompt(null);
+      onChangeNotify(false);
+      return;
+    }
+    const decision = decideReminderToggle(await refreshPermission());
+    if (decision === 'enable') {
+      setPrompt(null);
+      onChangeNotify(true);
+    } else {
+      setPrompt(decision);
+    }
+  };
+
+  const handleAllow = async () => {
+    const granted = await requestNotificationPermissions();
+    await refreshPermission();
+    if (granted) {
+      setPrompt(null);
+      onChangeNotify(true);
+    } else {
+      setPrompt('blocked');
+    }
+  };
 
   const dynamicSuggestions = useMemo(() => {
     const label = name?.trim() || 'your habit';
@@ -153,50 +216,93 @@ export function StepReminder({
           activeOpacity={0.8}
           onPress={() => {
             Haptics.selectionAsync();
-            onChangeNotify(!notify);
+            handleToggle(!notify);
           }}
+          accessible={false}
           className="flex-1 pr-3 gap-0.5"
         >
-          <Text className="font-pbold text-base text-neutral-900 dark:text-neutral-100">
-            Enable Reminders
+          <Text className="font-pbold text-base" style={{ color: theme.textPrimary }}>
+            Remind me
           </Text>
-          <Text className="font-pregular text-xs text-neutral-400 dark:text-neutral-500">
-            Receive notifications to stay consistent
+          <Text className="font-pregular text-sm" style={{ color: theme.textMuted }}>
+            Get a notification with Done and Skip buttons
           </Text>
         </TouchableOpacity>
 
         <CustomSwitch
           value={notify}
-          onValueChange={onChangeNotify}
+          onValueChange={handleToggle}
           activeColor={accentColor}
-          accessibilityLabel="Enable Reminders"
+          accessibilityLabel="Remind me"
           testID="enable-reminders-switch"
         />
       </View>
+
+      {prompt === 'explain' && !notify && (
+        <View className="p-4 rounded-2xl border gap-3" style={{ backgroundColor: theme.cardAlt, borderColor: theme.border }}>
+          <View className="flex-row items-center gap-2.5">
+            <BellIcon size={18} color={accentColor} />
+            <Text className="font-pbold text-base flex-1" style={{ color: theme.textPrimary }}>
+              Allow notifications?
+            </Text>
+          </View>
+          <Text className="font-pregular text-sm leading-5" style={{ color: theme.textSecondary }}>
+            Hobit only sends the reminders you set here, at the times you pick. You can turn them off anytime.
+          </Text>
+          <View className="flex-row gap-2">
+            <Button variant="ghost" size="md" title="Not now" onPress={() => setPrompt(null)} className="flex-1" />
+            <Button variant="accent" accentColor={accentColor} size="md" title="Allow" onPress={handleAllow} className="flex-1" />
+          </View>
+        </View>
+      )}
+
+      {(prompt === 'blocked' || (notify && permission === 'blocked')) && (
+        <View className="p-4 rounded-2xl border gap-3" style={{ backgroundColor: theme.cardAlt, borderColor: theme.border }}>
+          <Text className="font-pbold text-base" style={{ color: theme.textPrimary }}>
+            Notifications are off for Hobit
+          </Text>
+          <Text className="font-pregular text-sm leading-5" style={{ color: theme.textSecondary }}>
+            Turn them on in Settings to get reminders. Your habit still works without them.
+          </Text>
+          <Button variant="outline" size="md" title="Open Settings" onPress={() => Linking.openSettings()} />
+        </View>
+      )}
+
+      {notify && permission === 'granted' && !appRemindersOn && (
+        <Text className="font-pregular text-sm px-1" style={{ color: theme.warning }}>
+          Reminders are turned off for the whole app in Profile, so this one won&apos;t fire until you turn them back on.
+        </Text>
+      )}
 
       {notify ? (
         <View className="gap-5">
           <View className="gap-2.5">
             <View className="flex-row items-center justify-between px-1">
-              <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-400 dark:text-neutral-500">
-                REMINDER TIMES
+              <Text
+                accessibilityRole="header"
+                className="font-pbold text-xs tracking-wider uppercase"
+                style={{ color: theme.textMuted }}
+              >
+                Reminder times
               </Text>
               {currentNotifyTimes.length < 5 && (
-                <TouchableOpacity
-                  activeOpacity={0.7}
+                <IconButton
+                  wide
+                  size={32}
                   onPress={handleAddTime}
+                  accessibilityLabel="Add a reminder time"
                   style={{
+                    borderWidth: 1,
                     borderColor: `${accentColor}50`,
-                    backgroundColor: isDark
-                      ? `${accentColor}18`
-                      : `${accentColor}10`,
+                    backgroundColor: isDark ? `${accentColor}18` : `${accentColor}10`,
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
                   }}
-                  className="px-2.5 py-1 rounded-xl border"
                 >
-                  <Text style={{ color: accentColor }} className="font-pbold text-xs">
-                    + Add Time
+                  <Text style={{ color: theme.textPrimary }} className="font-pbold text-xs">
+                    + Add time
                   </Text>
-                </TouchableOpacity>
+                </IconButton>
               )}
             </View>
 
@@ -211,32 +317,35 @@ export function StepReminder({
                 return (
                   <View
                     key={idx}
-                    className="flex-row items-center justify-between h-[50px] rounded-2xl border border-black/[0.06] dark:border-white/[0.08] px-4 bg-white dark:bg-[#1F2023]"
+                    className="flex-row items-center justify-between min-h-[52px] rounded-2xl border pl-4 pr-1"
+                    style={{ backgroundColor: theme.card, borderColor: theme.border }}
                   >
                     <TouchableOpacity
                       activeOpacity={0.7}
                       onPress={() => handleEditTime(idx)}
-                      className="flex-row items-center gap-2.5 flex-1"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Reminder at ${formattedTime}`}
+                      accessibilityHint="Changes this time"
+                      className="flex-row items-center gap-2.5 flex-1 min-h-[48px]"
                     >
                       <ClockIcon size={18} color={accentColor} />
-                      <Text className="font-pbold text-base text-neutral-900 dark:text-neutral-100">
+                      <Text className="font-pbold text-base" style={{ color: theme.textPrimary }}>
                         {formattedTime}
                       </Text>
-                      <Text className="font-psemibold text-xs ml-1 text-neutral-400 dark:text-neutral-500">
-                        (tap to change)
+                      <Text className="font-psemibold text-xs ml-1" style={{ color: theme.textMuted }}>
+                        Change
                       </Text>
                     </TouchableOpacity>
 
                     {currentNotifyTimes.length > 1 && (
-                      <TouchableOpacity
-                        activeOpacity={0.7}
+                      <IconButton
+                        size={32}
                         onPress={() => handleRemoveTime(idx)}
-                        className="w-6 h-6 rounded-full items-center justify-center bg-black/[0.04] dark:bg-white/[0.06]"
+                        accessibilityLabel={`Remove reminder at ${formattedTime}`}
+                        className="rounded-full bg-black/[0.04] dark:bg-white/[0.06]"
                       >
-                        <Text className="font-pbold text-xs text-neutral-400 dark:text-neutral-500">
-                          ✕
-                        </Text>
-                      </TouchableOpacity>
+                        <CancelIcon size={14} color={theme.textMuted} />
+                      </IconButton>
                     )}
                   </View>
                 );
@@ -246,7 +355,7 @@ export function StepReminder({
 
           <View className="gap-2.5">
             <FormInput
-              label="NOTIFICATION MESSAGE"
+              label="Notification message"
               value={reminderMessage}
               onChangeText={onChangeReminderMessage}
               onFocus={onFocusReminderMessage}
@@ -256,8 +365,8 @@ export function StepReminder({
               maxLength={80}
               helperText={
                 reminderMessage.trim()
-                  ? 'Custom message set for your reminder'
-                  : "We'll dynamically select an encouraging nudge when it's time."
+                  ? 'This message shows on every reminder.'
+                  : "We'll pick a short, varied message each time."
               }
             />
 
@@ -276,7 +385,7 @@ export function StepReminder({
                       : 'rgba(0,0,0,0.04)',
                   borderColor: !reminderMessage.trim() ? accentColor : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'),
                 }}
-                className="px-3 py-2 rounded-xl border"
+                className="px-3 min-h-[44px] justify-center rounded-xl border"
               >
                 <Text
                   style={{
@@ -286,7 +395,7 @@ export function StepReminder({
                   }}
                   className="font-psemibold text-xs"
                 >
-                  Dynamic (Auto)
+                  Suggested
                 </Text>
               </TouchableOpacity>
 
@@ -312,7 +421,7 @@ export function StepReminder({
                           : 'rgba(0,0,0,0.04)',
                       borderColor: isSelected ? accentColor : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'),
                     }}
-                    className="px-3 py-2 rounded-xl border"
+                    className="px-3 min-h-[44px] justify-center rounded-xl border"
                   >
                     <Text
                       style={{

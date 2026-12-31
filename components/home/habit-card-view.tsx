@@ -1,63 +1,54 @@
 import React from 'react';
-import {
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeOut,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
+import { Text, TouchableOpacity, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { CompletionIndicator } from '@/components/home/completion-indicator';
-import { useTimer } from '@/context/timer-context';
+import type { HabitViewProps } from '@/components/home/habit-list-view';
+import { StartTimerButton, TimerControls } from '@/components/home/timer-controls';
+import { ActiveDot } from '@/components/ui/active-dot';
 import { getContrastTextColor, getHabitColor } from '@/constants/habit-colors';
-import {
-  BellIcon,
-  ClockIcon,
-  FlameIcon,
-  renderHabitIcon,
-} from '@/constants/icons';
+import { BellIcon, ClockIcon, FlameIcon, renderHabitIcon } from '@/constants/icons';
+import { useTimer } from '@/context/timer-context';
 import { getHabitTotalReminders, parseNotifyTimes } from '@/utils/notifications';
+import { formatStreak, streakAccessibilityLabel } from '@/utils/streak-copy';
+import { formatActiveTime } from '@/utils/time-format';
 import { Habit } from '@/utils/types';
 
-interface HabitCardViewProps {
-  habits: Habit[];
-  onPressHabit: (habit: Habit) => void;
-  onTrackHabit: (habit: Habit) => void;
-  onUntrackHabit: (habit: Habit) => void;
-  onTimerPress: (habit: Habit) => void;
-  isFullyCompleted: (habit: Habit) => boolean;
+/** Colors that read on a saturated habit-colored surface. */
+export function onColorPalette(hex: string) {
+  const contrast = getContrastTextColor(hex);
+  const light = contrast === '#FFFFFF';
+  return {
+    text: contrast,
+    subtext: light ? 'rgba(255,255,255,0.85)' : 'rgba(28,28,30,0.78)',
+    chip: light ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.08)',
+    control: light ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.12)',
+    border: light ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.08)',
+    divider: light ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.08)',
+    glow: light ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.06)',
+    stop: light ? '#FFFFFF' : '#9F1239',
+  };
 }
 
-function ActiveDot({ color }: { color: string }) {
-  const scale = useSharedValue(1);
-  React.useEffect(() => {
-    scale.value = withRepeat(
-      withTiming(1.4, { duration: 900, easing: Easing.inOut(Easing.ease) }),
-      -1,
-      true
-    );
-  }, [scale]);
-  const style = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+function reminderLabel(habit: Habit): string | null {
+  if (!habit.notify || !habit.notify_time) return null;
+  const times = parseNotifyTimes(habit.notify_time);
+  if (times.length === 0) return null;
+  const first = new Date(times[0]);
+  if (isNaN(first.getTime())) return null;
+  const formatted = first.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return times.length > 1 ? `${formatted} (+${times.length - 1})` : formatted;
+}
+
+function Chip({ icon, label, bg, color }: { icon: React.ReactNode; label: string; bg: string; color: string }) {
   return (
-    <Animated.View style={[{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }, style]} />
+    <View style={{ backgroundColor: bg }} className="flex-row items-center gap-1.5 px-2.5 py-1 rounded-[10px]">
+      {icon}
+      <Text maxFontSizeMultiplier={1.3} style={{ color }} className="font-psemibold text-xs">
+        {label}
+      </Text>
+    </View>
   );
-}
-
-function formatActiveMinutes(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  if (s === 0) return `${m} min`;
-  return `${m}m ${s}s`;
 }
 
 export function HabitCardView({
@@ -65,18 +56,14 @@ export function HabitCardView({
   onPressHabit,
   onTrackHabit,
   onUntrackHabit,
-  onTimerPress,
   isFullyCompleted,
-}: HabitCardViewProps) {
-  const { habit: activeHabit, secondsElapsed, isRunning, startTimer, pauseTimer, resumeTimer, cancelTimer } = useTimer();
+  celebrations,
+}: HabitViewProps) {
+  const { habit: activeHabit, secondsElapsed, isRunning } = useTimer();
 
   const sortedHabits = React.useMemo(() => {
     if (!activeHabit) return habits;
-    return [...habits].sort((a, b) => {
-      if (a.id === activeHabit.id) return -1;
-      if (b.id === activeHabit.id) return 1;
-      return 0;
-    });
+    return [...habits].sort((a, b) => (a.id === activeHabit.id ? -1 : b.id === activeHabit.id ? 1 : 0));
   }, [habits, activeHabit]);
 
   return (
@@ -84,199 +71,108 @@ export function HabitCardView({
       {sortedHabits.map((habit) => {
         const colorDef = getHabitColor(habit.color);
         const completed = isFullyCompleted(habit);
-        const totalReminders = getHabitTotalReminders(habit);
-        const completedCount = habit.today_completed_count || 0;
         const isThisActive = activeHabit?.id === habit.id;
-
-        const cardBg = colorDef.hex;
-        const contrastColor = getContrastTextColor(colorDef.hex);
-        const isWhiteText = contrastColor === '#FFFFFF';
-
-        const subtextColor = isWhiteText ? 'rgba(255, 255, 255, 0.75)' : 'rgba(28, 28, 30, 0.7)';
-        const iconWrapBg = isWhiteText ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.08)';
-        const badgeBg = isWhiteText ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.08)';
-        const timerBg = isWhiteText ? 'rgba(255, 255, 255, 0.28)' : 'rgba(0, 0, 0, 0.12)';
-        const cardBorder = isWhiteText ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.08)';
-        const dividerColor = isWhiteText ? 'rgba(255, 255, 255, 0.18)' : 'rgba(0, 0, 0, 0.08)';
-        const activeGlow = isWhiteText ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.06)';
-
-        const notifyTimeStr = (() => {
-          if (!habit.notify || !habit.notify_time) return null;
-          const times = parseNotifyTimes(habit.notify_time);
-          if (times.length === 0) return null;
-          const first = new Date(times[0]);
-          if (isNaN(first.getTime())) return null;
-          const formatted = first.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          return times.length > 1 ? `${formatted} (+${times.length - 1})` : formatted;
-        })();
+        const c = onColorPalette(colorDef.hex);
+        const remindAt = reminderLabel(habit);
+        const openLabel = `${habit.name}${habit.current_streak > 0 ? `, ${streakAccessibilityLabel(habit, habit.current_streak)}` : ''}`;
 
         return (
-          <TouchableOpacity
+          <View
             key={habit.id}
-            activeOpacity={0.8}
-            onPress={() => onPressHabit(habit)}
             style={[
               {
-                backgroundColor: cardBg,
-                borderColor: isThisActive ? contrastColor : cardBorder,
+                backgroundColor: colorDef.hex,
+                borderColor: isThisActive ? c.text : c.border,
                 borderWidth: isThisActive ? 1.5 : 1,
               },
-              completed && { opacity: 0.65 },
+              completed && { opacity: 0.7 },
             ]}
-            className="rounded-[24px] border px-4 py-6 shadow-sm shadow-black/5"
+            className="rounded-[24px] px-4 py-5 shadow-sm shadow-black/5"
           >
-            <View className="flex-row items-center gap-3.5">
-              <View
-                style={{ backgroundColor: iconWrapBg }}
-                className="w-11 h-11 rounded-[14px] items-center justify-center"
+            <View className="flex-row items-center gap-3">
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => onPressHabit(habit)}
+                accessibilityRole="button"
+                accessibilityLabel={openLabel}
+                accessibilityHint="Opens habit details"
+                className="flex-1 flex-row items-center gap-3.5 min-h-[44px]"
               >
-                {renderHabitIcon(habit.icon, contrastColor, 24)}
-              </View>
-
-              <View className="flex-1">
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    {
-                      color: contrastColor,
-                      textDecorationLine: completed ? 'line-through' : 'none',
-                    },
-                  ]}
-                  className="font-pbold text-[17px] tracking-tight"
-                >
-                  {habit.name}
-                </Text>
-
-                {habit.description ? (
+                <View style={{ backgroundColor: c.chip }} className="w-11 h-11 rounded-[14px] items-center justify-center">
+                  {renderHabitIcon(habit.icon, c.text, 24)}
+                </View>
+                <View className="flex-1">
                   <Text
                     numberOfLines={1}
-                    style={{ color: subtextColor }}
-                    className="font-pregular text-xs mt-0.5"
+                    style={{ color: c.text, textDecorationLine: completed ? 'line-through' : 'none' }}
+                    className="font-pbold text-[17px] tracking-tight"
                   >
-                    {habit.description}
+                    {habit.name}
                   </Text>
-                ) : null}
-              </View>
+                  {habit.description ? (
+                    <Text numberOfLines={1} style={{ color: c.subtext }} className="font-pregular text-xs mt-0.5">
+                      {habit.description}
+                    </Text>
+                  ) : null}
+                </View>
+              </TouchableOpacity>
 
               <CompletionIndicator
+                label={habit.name}
                 isCompleted={completed}
-                completedCount={completedCount}
-                totalCount={totalReminders}
-                accentColor={contrastColor}
+                completedCount={habit.today_completed_count || 0}
+                totalCount={getHabitTotalReminders(habit)}
+                accentColor={c.text}
                 size={40}
                 onTrack={() => onTrackHabit(habit)}
                 onUntrack={() => onUntrackHabit(habit)}
+                celebration={celebrations[habit.id]}
               />
             </View>
 
-            {/* Active timer bar */}
             {isThisActive ? (
               <Animated.View
                 entering={FadeIn.duration(200)}
                 exiting={FadeOut.duration(150)}
-                className="mt-4 pt-3 border-t flex-row items-center gap-3"
-                style={{ borderTopColor: dividerColor }}
+                className="mt-4 pt-3 border-t flex-row items-center gap-2"
+                style={{ borderTopColor: c.divider }}
               >
-                <View style={{ backgroundColor: activeGlow }} className="flex-1 flex-row items-center gap-2 px-3 py-2 rounded-[12px]">
-                  {isRunning
-                    ? <ActiveDot color={contrastColor} />
-                    : <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: contrastColor, opacity: 0.4 }} />
-                  }
-                  <Text className="font-psemibold text-xs flex-1" style={{ color: contrastColor }}>
-                    Active · {formatActiveMinutes(secondsElapsed)}
+                <View style={{ backgroundColor: c.glow }} className="flex-1 flex-row items-center gap-2 px-3 py-2.5 rounded-[12px]">
+                  <ActiveDot color={c.text} running={isRunning} />
+                  <Text maxFontSizeMultiplier={1.3} className="font-psemibold text-xs flex-1" style={{ color: c.text }}>
+                    {isRunning ? 'Active' : 'Paused'} · {formatActiveTime(secondsElapsed)}
                   </Text>
                 </View>
-
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={(e) => { e.stopPropagation?.(); isRunning ? pauseTimer() : resumeTimer(); }}
-                  style={{ backgroundColor: timerBg }}
-                  className="px-3 py-2 rounded-[12px] items-center justify-center"
-                >
-                  <Text className="font-psemibold text-xs" style={{ color: contrastColor }}>
-                    {isRunning ? 'Pause' : 'Resume'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={(e) => { e.stopPropagation?.(); cancelTimer(); }}
-                  style={{ backgroundColor: 'rgba(239,68,68,0.15)' }}
-                  className="px-3 py-2 rounded-[12px] items-center justify-center"
-                >
-                  <Text className="font-psemibold text-xs" style={{ color: '#ef4444' }}>Stop</Text>
-                </TouchableOpacity>
+                <TimerControls habit={habit} color={c.text} background={c.control} stopColor={c.stop} />
               </Animated.View>
             ) : (
-              <View
-                style={{ borderTopColor: dividerColor }}
-                className="flex-row items-center justify-between mt-4 pt-3 border-t"
-              >
-                <View className="flex-row items-center flex-wrap gap-2">
+              <View style={{ borderTopColor: c.divider }} className="flex-row items-center justify-between mt-4 pt-2 border-t">
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => onPressHabit(habit)}
+                  accessible={false}
+                  className="flex-1 flex-row items-center flex-wrap gap-2 min-h-[44px]"
+                >
                   {habit.planned_time_minutes ? (
-                    <View
-                      style={{ backgroundColor: badgeBg }}
-                      className="flex-row items-center gap-1.5 px-2.5 py-1 rounded-[10px]"
-                    >
-                      <ClockIcon size={12} color={contrastColor} />
-                      <Text
-                        style={{ color: contrastColor }}
-                        className="font-psemibold text-[11px]"
-                      >
-                        {habit.planned_time_minutes} min
-                      </Text>
-                    </View>
+                    <Chip icon={<ClockIcon size={12} color={c.text} />} label={`${habit.planned_time_minutes} min`} bg={c.chip} color={c.text} />
                   ) : null}
-
                   {habit.current_streak > 0 ? (
-                    <View
-                      style={{ backgroundColor: badgeBg }}
-                      className="flex-row items-center gap-1.5 px-2.5 py-1 rounded-[10px]"
-                    >
-                      <FlameIcon size={12} color={contrastColor} />
-                      <Text
-                        style={{ color: contrastColor }}
-                        className="font-psemibold text-[11px]"
-                      >
-                        {habit.current_streak}
-                      </Text>
-                    </View>
+                    <Chip
+                      icon={<FlameIcon size={12} color={c.text} />}
+                      label={formatStreak(habit, habit.current_streak)}
+                      bg={c.chip}
+                      color={c.text}
+                    />
                   ) : null}
-
-                  {notifyTimeStr ? (
-                    <View
-                      style={{ backgroundColor: badgeBg }}
-                      className="flex-row items-center gap-1.5 px-2.5 py-1 rounded-[10px]"
-                    >
-                      <BellIcon size={12} color={contrastColor} />
-                      <Text
-                        style={{ color: contrastColor }}
-                        className="font-psemibold text-[11px]"
-                      >
-                        {notifyTimeStr}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
+                  {remindAt ? <Chip icon={<BellIcon size={12} color={c.text} />} label={remindAt} bg={c.chip} color={c.text} /> : null}
+                </TouchableOpacity>
 
                 {habit.planned_time_minutes && !completed && !activeHabit ? (
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={(e) => {
-                      e.stopPropagation?.();
-                      startTimer(habit);
-                    }}
-                    style={{ backgroundColor: timerBg }}
-                    className="flex-row items-center gap-1.5 px-3 py-1.5 rounded-xl"
-                  >
-                    <Text className="font-psemibold text-[12px]" style={{ color: contrastColor }}>
-                      Start
-                    </Text>
-                  </TouchableOpacity>
+                  <StartTimerButton habit={habit} color={c.text} background={c.control} />
                 ) : null}
               </View>
             )}
-          </TouchableOpacity>
+          </View>
         );
       })}
     </View>

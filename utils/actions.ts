@@ -1,47 +1,89 @@
 import { CustomAlert as Alert } from "@/utils/custom-alert";
 import * as Crypto from 'expo-crypto';
-import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { getDb } from './database';
-import { getHabitTotalReminders, cancelHabitNotifications, parseTargetDays } from './notifications';
+import { getLocalDateISO, toLocalDateISO } from './dates';
+import { cancelHabitNotifications, getHabitTotalReminders } from './notifications';
+import { computeStreak, DayStatus, isHabitScheduledForDate, mergeDayStatus } from './streaks';
 import { Habit, HabitEntry } from "./types";
 
+export { isHabitScheduledForDate };
+
+type Db = Awaited<ReturnType<typeof getDb>>;
+
 /**
- * Returns the maximum number of calendar days allowed between two consecutive
- * entries before the streak is considered broken.
- * Includes a 2-day grace period on top of the natural gap.
- *
- * Examples:
- *  - daily  → 1 + 2 = 3 days gap allowed
- *  - every 3 days (interval) → 3 + 2 = 5 days gap allowed
- *  - weekly (e.g. Mon/Wed/Fri) → 7 + 2 = 9 days gap allowed
- *  - monthly → 31 + 2 = 33 days gap allowed
+ * Rebuilds current_streak, longest_streak, last_completed_date and
+ * last_active_date for one habit from its full entry history.
+ * Does not open a transaction, so it is safe to call inside one.
  */
-export function getMaxStreakGapDays(habit: any): number {
-  const GRACE_DAYS = 2;
-  const freq = habit?.frequency || 'daily';
+export async function recomputeHabitStats(habitId: string, dbArg?: Db) {
+  const db = dbArg ?? (await getDb());
+  const habit: any = await db.getFirstAsync(`SELECT * FROM habits WHERE id = ?`, [habitId]);
+  if (!habit) return null;
 
-  if (freq === 'interval') {
-    const interval = Math.max(1, Number(habit.interval) || 1);
-    return interval + GRACE_DAYS;
+  const entries = await db.getAllAsync<{ id: string; entry_date: string; status: string }>(
+    `SELECT id, entry_date, status FROM habit_entries WHERE habit_id = ?`,
+    [habitId]
+  );
+
+  const totalReminders = getHabitTotalReminders(habit);
+  const days = new Map<string, DayStatus>();
+  const completedPerDay = new Map<string, { count: number; latest: string }>();
+  let lastActive: string | null = null;
+
+  for (const e of entries || []) {
+    const day = toLocalDateISO(e.entry_date);
+    if (!day) continue;
+    days.set(day, mergeDayStatus(days.get(day), e.status));
+
+    if (e.status !== 'Missed' && (!lastActive || new Date(e.entry_date) > new Date(lastActive))) {
+      lastActive = e.entry_date;
+    }
+    if (e.status === 'Completed') {
+      const prev = completedPerDay.get(day);
+      const latest = !prev || new Date(e.entry_date) > new Date(prev.latest) ? e.entry_date : prev.latest;
+      completedPerDay.set(day, { count: (prev?.count ?? 0) + 1, latest });
+    }
   }
 
-  if (freq === 'weekly') {
-    // Worst case: once a week, 7 days apart
-    return 7 + GRACE_DAYS;
+  let lastCompleted: string | null = null;
+  let lastCompletedDay = '';
+  for (const [day, info] of completedPerDay) {
+    if (info.count >= totalReminders && day > lastCompletedDay) {
+      lastCompletedDay = day;
+      lastCompleted = info.latest;
+    }
   }
 
-  if (freq === 'monthly') {
-    return 31 + GRACE_DAYS;
-  }
+  const result = computeStreak(habit, days, getLocalDateISO());
 
-  // daily
-  return 1 + GRACE_DAYS;
+  await db.runAsync(
+    `UPDATE habits
+     SET current_streak = ?, longest_streak = ?, last_completed_date = ?, last_active_date = ?
+     WHERE id = ?`,
+    [result.current, result.longest, lastCompleted, lastActive, habitId]
+  );
+
+  return { ...result, lastCompleted, lastActive };
+}
+
+/** Recomputes stats for every habit. Run at startup, on foreground and after a cloud pull. */
+export async function recomputeAllHabitStats() {
+  if (Platform.OS === 'web') return;
+  try {
+    const db = await getDb();
+    const habits = await db.getAllAsync<{ id: string }>(`SELECT id FROM habits`);
+    for (const h of habits || []) {
+      await recomputeHabitStats(h.id, db);
+    }
+  } catch (error) {
+    console.error('Error recomputing habit stats:', error);
+  }
 }
 
 export async function getHabits(dateISO?: string): Promise<Habit[]> {
   const db = await getDb();
-  const targetDateISO = dateISO || new Date().toISOString().split('T')[0];
+  const targetDateISO = dateISO || getLocalDateISO();
   try {
     const result = await db.getAllAsync<Habit>(
       `SELECT 
@@ -50,14 +92,14 @@ export async function getHabits(dateISO?: string): Promise<Habit[]> {
            SELECT COUNT(*) 
            FROM habit_entries he 
            WHERE he.habit_id = h.id 
-             AND DATE(he.entry_date) = ? 
-             AND (he.status = 'Completed' OR he.status = 'Partial')
+             AND DATE(he.entry_date, 'localtime') = ? 
+             AND he.status = 'Completed'
          ), 0) AS today_completed_count,
          COALESCE((
            SELECT SUM(he.actual_time_minutes) 
            FROM habit_entries he 
            WHERE he.habit_id = h.id 
-             AND DATE(he.entry_date) = ?
+             AND DATE(he.entry_date, 'localtime') = ?
          ), 0) AS today_tracked_minutes
        FROM habits h
        ORDER BY h.sort_order ASC, h.created_at DESC`,
@@ -72,7 +114,7 @@ export async function getHabits(dateISO?: string): Promise<Habit[]> {
 
 export async function getHabitById(habitId: string): Promise<Habit | null> {
   const db = await getDb();
-  const todayISO = new Date().toISOString().split('T')[0];
+  const todayISO = getLocalDateISO();
   try {
     const result = await db.getFirstAsync<Habit>(
       `SELECT 
@@ -81,14 +123,14 @@ export async function getHabitById(habitId: string): Promise<Habit | null> {
            SELECT COUNT(*) 
            FROM habit_entries he 
            WHERE he.habit_id = h.id 
-             AND DATE(he.entry_date) = ? 
+             AND DATE(he.entry_date, 'localtime') = ? 
              AND he.status = 'Completed'
          ), 0) AS today_completed_count,
          COALESCE((
            SELECT SUM(he.actual_time_minutes) 
            FROM habit_entries he 
            WHERE he.habit_id = h.id 
-             AND DATE(he.entry_date) = ?
+             AND DATE(he.entry_date, 'localtime') = ?
          ), 0) AS today_tracked_minutes
        FROM habits h
        WHERE h.id = ?`,
@@ -101,7 +143,7 @@ export async function getHabitById(habitId: string): Promise<Habit | null> {
   }
 }
 
-export async function getHabitActivity(habitId: string): Promise<HabitEntry[]> {
+export async function getHabitActivity(habitId: string, limit = 5): Promise<HabitEntry[]> {
   const db = await getDb();
   try {
     const result = await db.getAllAsync<HabitEntry>(
@@ -109,8 +151,8 @@ export async function getHabitActivity(habitId: string): Promise<HabitEntry[]> {
        FROM habit_entries
        WHERE habit_id = ?
        ORDER BY entry_date DESC
-       LIMIT 5`,
-      [habitId]
+       LIMIT ?`,
+      [habitId, limit]
     );
     return result || [];
   } catch (error: any) {
@@ -144,7 +186,7 @@ export async function getHabitCompletedDates(habitId: string): Promise<{ date: s
   const db = await getDb();
   try {
     const rows = await db.getAllAsync<{ entry_date: string; status: string }>(
-      `SELECT DATE(entry_date) as entry_date,
+      `SELECT DATE(entry_date, 'localtime') as entry_date,
               CASE 
                 WHEN SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) > 0 THEN 'Completed'
                 WHEN SUM(CASE WHEN status = 'Skipped' THEN 1 ELSE 0 END) > 0 THEN 'Skipped'
@@ -152,7 +194,7 @@ export async function getHabitCompletedDates(habitId: string): Promise<{ date: s
               END as status
        FROM habit_entries
        WHERE habit_id = ? AND status IN ('Completed', 'Skipped', 'Partial')
-       GROUP BY DATE(entry_date)
+       GROUP BY DATE(entry_date, 'localtime')
        ORDER BY entry_date ASC`,
       [habitId]
     );
@@ -247,61 +289,11 @@ export async function deleteEntry(entry_id: string, habit_id: string) {
       const pointsToDeduct = entryToDelete?.points || 0;
 
       await db.runAsync(`DELETE FROM habit_entries WHERE id = ?`, [entry_id]);
-
-      const lastEntry: any = await db.getFirstAsync(
-        `SELECT streak_on_day, status, entry_date FROM habit_entries WHERE habit_id = ? ORDER BY entry_date DESC LIMIT 1`,
-        [habit_id]
-      );
-
-      const lastCompleted: any = await db.getFirstAsync(
-        `SELECT entry_date FROM habit_entries WHERE habit_id = ? AND status = 'Completed' ORDER BY entry_date DESC LIMIT 1`,
-        [habit_id]
-      );
-
-      const lastActive: any = await db.getFirstAsync(
-        `SELECT entry_date FROM habit_entries WHERE habit_id = ? AND status IN ('Completed', 'Skipped', 'Partial') ORDER BY entry_date DESC LIMIT 1`,
-        [habit_id]
-      );
-
-      const maxStreakRow: any = await db.getFirstAsync(
-        `SELECT MAX(streak_on_day) as max_streak FROM habit_entries WHERE habit_id = ?`,
-        [habit_id]
-      );
-
-      const habit: any = await db.getFirstAsync(`SELECT notify, notify_time FROM habits WHERE id = ?`, [habit_id]);
-      const totalReminders = getHabitTotalReminders(habit);
-      const todayISO = new Date().toISOString().split('T')[0];
-      const todayEntriesCountRow = await db.getFirstAsync<{ cnt: number }>(
-        `SELECT COUNT(*) as cnt FROM habit_entries WHERE habit_id = ? AND DATE(entry_date) = ? AND status = 'Completed'`,
-        [habit_id, todayISO]
-      );
-      const todayEntriesCount = todayEntriesCountRow?.cnt || 0;
-
-      const newLongestStreak = maxStreakRow?.max_streak || 0;
-      let newLastCompleted = lastCompleted?.entry_date || null;
-      if (todayEntriesCount < totalReminders) {
-        const prevCompleted: any = await db.getFirstAsync(
-          `SELECT entry_date FROM habit_entries WHERE habit_id = ? AND DATE(entry_date) < ? AND status = 'Completed' ORDER BY entry_date DESC LIMIT 1`,
-          [habit_id, todayISO]
-        );
-        newLastCompleted = prevCompleted?.entry_date || null;
-      }
-
-      const newLastActive = lastActive?.entry_date || null;
-      const newCurrentStreak = lastEntry?.status === 'Completed'
-        ? (lastEntry?.streak_on_day || 0)
-        : (lastEntry?.status === 'Skipped' || lastEntry?.status === 'Partial' ? (lastEntry?.streak_on_day || 0) : 0);
-
       await db.runAsync(
-        `UPDATE habits 
-         SET total_points = MAX(0, total_points - ?),
-             current_streak = ?,
-             longest_streak = ?,
-             last_completed_date = ?,
-             last_active_date = ?
-         WHERE id = ?`,
-        [pointsToDeduct, newCurrentStreak, newLongestStreak, newLastCompleted, newLastActive, habit_id]
+        `UPDATE habits SET total_points = MAX(0, total_points - ?) WHERE id = ?`,
+        [pointsToDeduct, habit_id]
       );
+      await recomputeHabitStats(habit_id, db);
 
       updatedHabit = await db.getFirstAsync(
         `SELECT total_points, current_streak, longest_streak, last_completed_date, last_active_date FROM habits WHERE id = ?`,
@@ -322,10 +314,10 @@ export async function deleteEntry(entry_id: string, habit_id: string) {
 
 export async function untrackHabitToday(habit_id: string, dateISO?: string) {
   const db = await getDb();
-  const targetDateISO = dateISO || new Date().toISOString().split('T')[0];
+  const targetDateISO = dateISO || getLocalDateISO();
   try {
     const todayEntry: any = await db.getFirstAsync(
-      `SELECT id FROM habit_entries WHERE habit_id = ? AND DATE(entry_date) = ? ORDER BY entry_date DESC LIMIT 1`,
+      `SELECT id FROM habit_entries WHERE habit_id = ? AND DATE(entry_date, 'localtime') = ? ORDER BY entry_date DESC LIMIT 1`,
       [habit_id, targetDateISO]
     );
     if (todayEntry) {
@@ -338,7 +330,20 @@ export async function untrackHabitToday(habit_id: string, dateISO?: string) {
   }
 }
 
-export const untrackHabitDate = untrackHabitToday;
+
+/** Deletes every entry of a habit on one local date. Returns one result per deleted entry. */
+export async function clearHabitDay(habit_id: string, dateISO: string) {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM habit_entries WHERE habit_id = ? AND DATE(entry_date, 'localtime') = ?`,
+    [habit_id, dateISO]
+  );
+  const results = [];
+  for (const row of rows || []) {
+    results.push(await deleteEntry(row.id, habit_id));
+  }
+  return results;
+}
 
 export async function trackHabit(formData: {
   entry_id?: string;
@@ -352,16 +357,7 @@ export async function trackHabit(formData: {
   const db = await getDb();
   const { habit_id, entry_date, status, actual_time_minutes, note } = formData;
   const entry_id = formData.entry_id || Crypto.randomUUID();
-  const todayISO = new Date(entry_date).toISOString().split('T')[0];
-  const realTodayISO = new Date().toISOString().split('T')[0];
-
-  // Grace period: entries within 2 calendar days of real today count as "live"
-  // Only entries older than that are treated as true retroactive backdates
-  const GRACE_DAYS = 2;
-  const graceDate = new Date();
-  graceDate.setDate(graceDate.getDate() - GRACE_DAYS);
-  const graceDateISO = graceDate.toISOString().split('T')[0];
-  const isBackdate = todayISO < graceDateISO;
+  const entryDayISO = toLocalDateISO(entry_date) ?? getLocalDateISO();
 
   try {
     const habit: any = await db.getFirstAsync(
@@ -371,36 +367,29 @@ export async function trackHabit(formData: {
 
     if (!habit) return { ...formData, entry_id };
 
-    const totalReminders = getHabitTotalReminders(habit);
-
-    const todayEntries: any = await db.getFirstAsync(
+    const dayEntries: any = await db.getFirstAsync(
       `SELECT 
-         SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed_count,
          COALESCE(SUM(actual_time_minutes), 0) as total_minutes,
          COALESCE(SUM(points), 0) as total_points
        FROM habit_entries 
-       WHERE habit_id = ? AND DATE(entry_date) = ? AND status IN ('Completed', 'Partial')`,
-      [habit_id, todayISO]
+       WHERE habit_id = ? AND DATE(entry_date, 'localtime') = ? AND status IN ('Completed', 'Partial')`,
+      [habit_id, entryDayISO]
     );
 
-    const todayCount = todayEntries?.completed_count || 0;
-    const previousMinutesToday = todayEntries?.total_minutes || 0;
-    const previousPointsToday = todayEntries?.total_points || 0;
+    const previousMinutesToday = dayEntries?.total_minutes || 0;
+    const previousPointsToday = dayEntries?.total_points || 0;
 
-    const addedMinutes = actual_time_minutes !== undefined ? actual_time_minutes : (habit.planned_time_minutes || 0);
+    const isLoggingTime = status === 'Completed' || status === 'Partial';
+    const addedMinutes = actual_time_minutes !== undefined
+      ? actual_time_minutes
+      : isLoggingTime ? (habit.planned_time_minutes || 0) : 0;
     const cumulativeMinutes = previousMinutesToday + addedMinutes;
 
     // Time-based 50% completion rule
-    const isTimeHabit = habit.completion_type === 'time' || ((habit.planned_time_minutes || 0) > 0);
     let finalStatus = status;
-
-    if (isTimeHabit && (habit.planned_time_minutes || 0) > 0) {
+    if (isLoggingTime && (habit.planned_time_minutes || 0) > 0) {
       const minRequiredMinutes = habit.planned_time_minutes * 0.5;
-      if (cumulativeMinutes < minRequiredMinutes) {
-        finalStatus = 'Partial';
-      } else if (finalStatus !== 'Missed' && finalStatus !== 'Skipped') {
-        finalStatus = 'Completed';
-      }
+      finalStatus = cumulativeMinutes < minRequiredMinutes ? 'Partial' : 'Completed';
     }
 
     const pointsPerMin = habit.base_points || 1;
@@ -408,111 +397,34 @@ export async function trackHabit(formData: {
     if (finalStatus === 'Completed') {
       const totalPointsForHabit = Math.round(pointsPerMin * cumulativeMinutes);
       earnedPoints = Math.max(0, totalPointsForHabit - previousPointsToday);
-    } else {
-      earnedPoints = 0;
-    }
-
-    let newStreak = habit.current_streak || 0;
-    let newLongest = habit.longest_streak || 0;
-    let newLastCompleted = habit.last_completed_date;
-    let newLastActive = habit.last_active_date;
-    let streakOnDay = 0;
-
-    if (isBackdate) {
-      // True retroactive logging (> 2 days ago) preserves honest live streak
-      streakOnDay = 0;
-    } else {
-      // Find the most recent previous entry (Completed or Skipped) BEFORE this entry's date
-      // This correctly handles interval/weekly/monthly habits where the previous
-      // entry may be several days ago, not just yesterday.
-      const previousEntry: any = await db.getFirstAsync(
-        `SELECT streak_on_day, status, DATE(entry_date) as entry_date_iso
-         FROM habit_entries
-         WHERE habit_id = ? AND DATE(entry_date) < ? AND status IN ('Completed', 'Skipped')
-         ORDER BY entry_date DESC LIMIT 1`,
-        [habit_id, todayISO]
-      );
-
-      // Calculate max allowed gap between entries for this habit's frequency
-      const maxGapDays = getMaxStreakGapDays(habit);
-
-      // Check if the previous entry is within the allowed gap
-      let previousEntryWithinGap = false;
-      if (previousEntry && previousEntry.entry_date_iso) {
-        const prevDate = new Date(previousEntry.entry_date_iso + 'T00:00:00');
-        const currDate = new Date(todayISO + 'T00:00:00');
-        const diffMs = currDate.getTime() - prevDate.getTime();
-        const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-        previousEntryWithinGap = diffDays > 0 && diffDays <= maxGapDays;
-      }
-
-      newLastActive = entry_date;
-      streakOnDay = newStreak;
-
-      const countsForStreak = finalStatus === 'Completed';
-
-      if (finalStatus === 'Missed') {
-        newStreak = 0;
-        streakOnDay = 0;
-      } else if (finalStatus === 'Skipped') {
-        // Skipped freezes the streak: preserve the current value without incrementing
-        streakOnDay = newStreak;
-      } else if (countsForStreak) {
-        if (todayCount === 0) {
-          // First completion for this date — decide whether to continue or start fresh
-          const continuesStreak = previousEntryWithinGap && previousEntry && previousEntry.streak_on_day > 0;
-          newStreak = continuesStreak ? previousEntry.streak_on_day + 1 : 1;
-          newLongest = Math.max(newStreak, habit.longest_streak || 0);
-          streakOnDay = newStreak;
-        } else {
-          // Already tracked today — just preserve current streak
-          streakOnDay = newStreak;
-        }
-      } else {
-        // Partial preserves existing streak without advancing
-        streakOnDay = newStreak;
-      }
-
-      const newTodayCount = todayCount + (countsForStreak ? 1 : 0);
-      if (newTodayCount >= totalReminders && countsForStreak) {
-        newLastCompleted = entry_date;
-      }
     }
 
     let updatedHabit: any = null;
+    let streakOnDay = 0;
+    const streakBefore = habit.current_streak || 0;
 
     await db.withTransactionAsync(async () => {
       await db.runAsync(
-        `INSERT INTO habit_entries (id, habit_id, entry_date, status, actual_time_minutes, points, streak_on_day, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [entry_id, habit_id, entry_date, finalStatus, addedMinutes, earnedPoints, streakOnDay, note || null]
+        `INSERT INTO habit_entries (id, habit_id, user_id, entry_date, status, actual_time_minutes, points, streak_on_day, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [entry_id, habit_id, habit.user_id ?? null, entry_date, finalStatus, addedMinutes, earnedPoints, 0, note || null]
       );
 
-      if (isBackdate) {
+      if (formData.notification_ids) {
+        await db.runAsync(
+          `UPDATE habits SET total_points = total_points + ?, notification_ids = ? WHERE id = ?`,
+          [earnedPoints, formData.notification_ids, habit_id]
+        );
+      } else {
         await db.runAsync(
           `UPDATE habits SET total_points = total_points + ? WHERE id = ?`,
           [earnedPoints, habit_id]
         );
-      } else {
-        let updateQuery = `UPDATE habits 
-                       SET total_points = total_points + ?, 
-                           current_streak = ?, 
-                           longest_streak = ?, 
-                           last_completed_date = ?,
-                           last_active_date = ?`;
-
-        let updateParams: any[] = [earnedPoints, newStreak, newLongest, newLastCompleted, newLastActive];
-
-        if (formData.notification_ids) {
-          updateQuery += `, notification_ids = ?`;
-          updateParams.push(formData.notification_ids);
-        }
-
-        updateQuery += ` WHERE id = ?`;
-        updateParams.push(habit_id);
-
-        await db.runAsync(updateQuery, updateParams);
       }
+
+      const stats = await recomputeHabitStats(habit_id, db);
+      streakOnDay = stats?.streakByDate[entryDayISO] ?? 0;
+      await db.runAsync(`UPDATE habit_entries SET streak_on_day = ? WHERE id = ?`, [streakOnDay, entry_id]);
 
       updatedHabit = await db.getFirstAsync(
         `SELECT total_points, current_streak, longest_streak, last_completed_date, last_active_date, notification_ids FROM habits WHERE id = ?`,
@@ -528,51 +440,13 @@ export async function trackHabit(formData: {
       actual_time_minutes: addedMinutes,
       points: earnedPoints,
       streak_on_day: streakOnDay,
+      streak_increased: (updatedHabit?.current_streak || 0) > streakBefore,
       note,
       habit_stats: updatedHabit,
     };
   } catch (error) {
     console.error('Error adding habit entry:', error);
     throw error;
-  }
-}
-
-export async function recalculateStreaks() {
-  const db = await getDb();
-  try {
-    // Fetch all habits with active streaks and check each individually
-    // because the allowed gap varies by frequency type
-    const habitsWithStreaks: any[] = await db.getAllAsync(
-      `SELECT id, frequency, interval, last_active_date, last_completed_date
-       FROM habits
-       WHERE current_streak > 0`
-    );
-
-    for (const habit of habitsWithStreaks) {
-      const maxGapDays = getMaxStreakGapDays(habit);
-      const lastDate = habit.last_active_date || habit.last_completed_date;
-
-      if (!lastDate) continue;
-
-      const lastDateObj = new Date(lastDate);
-      if (isNaN(lastDateObj.getTime())) continue;
-
-      const lastDateISO = lastDateObj.toISOString().split('T')[0];
-      const now = new Date();
-      const nowISO = now.toISOString().split('T')[0];
-      const diffMs = new Date(nowISO + 'T00:00:00').getTime() - new Date(lastDateISO + 'T00:00:00').getTime();
-      const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-      // Reset streak if the gap exceeds the allowed window for this habit's frequency
-      if (diffDays > maxGapDays) {
-        await db.runAsync(
-          `UPDATE habits SET current_streak = 0 WHERE id = ?`,
-          [habit.id]
-        );
-      }
-    }
-  } catch (error) {
-    console.error('Error recalculating streaks:', error);
   }
 }
 
@@ -638,45 +512,15 @@ export const updateHabitNotificationIds = async ({ id, notification_ids }: { id:
   );
 };
 
-export function isHabitScheduledForDate(habit: Habit, dateISO: string): boolean {
-  const d = new Date(dateISO + 'T00:00:00');
-
-  if (habit.start_date) {
-    const startISO = habit.start_date.split('T')[0];
-    if (dateISO < startISO) return false;
-  }
-  if (habit.end_date) {
-    const endISO = habit.end_date.split('T')[0];
-    if (dateISO > endISO) return false;
-  }
-
-  if (!habit.frequency || habit.frequency === 'daily') {
-    return true;
-  }
-
-  if (habit.frequency === 'weekly') {
-    const days = parseTargetDays(habit.target_days);
-    if (days.length === 0) return true;
-    return days.includes(d.getDay());
-  }
-
-  if (habit.frequency === 'interval') {
-    const interval = Math.max(1, Number(habit.interval) || 1);
-    if (interval <= 1) return true;
-    const startDateStr = habit.start_date ? habit.start_date.split('T')[0] : dateISO;
-    const start = new Date(startDateStr + 'T00:00:00');
-    const diffMs = d.getTime() - start.getTime();
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-    if (diffDays < 0) return false;
-    return diffDays % interval === 0;
-  }
-
-  if (habit.frequency === 'monthly') {
-    const startDay = habit.start_date ? new Date(habit.start_date).getDate() : 1;
-    return d.getDate() === startDay;
-  }
-
-  return true;
+/** Earliest local date any habit (or entry) exists for, or null with no habits. */
+export async function getEarliestHabitDate(): Promise<string | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ h: string | null; e: string | null }>(
+    `SELECT (SELECT MIN(COALESCE(start_date, created_at)) FROM habits) AS h,
+            (SELECT MIN(entry_date) FROM habit_entries) AS e`
+  );
+  const dates = [toLocalDateISO(row?.h), toLocalDateISO(row?.e)].filter((d): d is string => !!d);
+  return dates.length ? dates.sort()[0] : null;
 }
 
 export async function getHabitsWithEntriesForDate(dateISO: string): Promise<{
@@ -690,7 +534,7 @@ export async function getHabitsWithEntriesForDate(dateISO: string): Promise<{
   try {
     const habits = await db.getAllAsync<Habit>(`SELECT * FROM habits ORDER BY sort_order ASC, created_at DESC`);
     const entries = await db.getAllAsync<HabitEntry>(
-      `SELECT * FROM habit_entries WHERE DATE(entry_date) = ?`,
+      `SELECT * FROM habit_entries WHERE DATE(entry_date, 'localtime') = ?`,
       [dateISO]
     );
 
@@ -698,7 +542,7 @@ export async function getHabitsWithEntriesForDate(dateISO: string): Promise<{
 
     return scheduled.map(habit => {
       const habitEntries = (entries || []).filter(e => e.habit_id === habit.id);
-      const completedEntries = habitEntries.filter(e => e.status === 'Completed' || e.status === 'Partial');
+      const completedEntries = habitEntries.filter(e => e.status === 'Completed');
       const isSkipped = habitEntries.some(e => e.status === 'Skipped');
       const totalTime = habitEntries.reduce((acc, e) => acc + (e.actual_time_minutes || 0), 0);
       const totalReminders = getHabitTotalReminders(habit);
@@ -728,9 +572,9 @@ export async function getCalendarMonthData(startDateISO: string, endDateISO: str
   try {
     const habits = await db.getAllAsync<Habit>(`SELECT * FROM habits`);
     const entries = await db.getAllAsync<HabitEntry>(
-      `SELECT habit_id, DATE(entry_date) as entry_date, status, points, actual_time_minutes 
+      `SELECT habit_id, DATE(entry_date, 'localtime') as entry_date, status, points, actual_time_minutes 
        FROM habit_entries 
-       WHERE DATE(entry_date) >= ? AND DATE(entry_date) <= ?`,
+       WHERE DATE(entry_date, 'localtime') >= ? AND DATE(entry_date, 'localtime') <= ?`,
       [startDateISO, endDateISO]
     );
 

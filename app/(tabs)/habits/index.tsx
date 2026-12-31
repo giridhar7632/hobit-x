@@ -1,230 +1,112 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect } from 'expo-router';
-import { useMeridianMutation, useQuery, useQueryClient } from 'meridian-lite';
+import { useQuery } from 'meridian-lite';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View
-} from 'react-native';
-
-import { dismissFirstHint, hasDismissedFirstHint } from '@/utils/onboarding';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DateSelector } from '@/components/home/date-selector';
 import { HabitCardView } from '@/components/home/habit-card-view';
 import { HabitGridView } from '@/components/home/habit-grid-view';
 import { HabitListView } from '@/components/home/habit-list-view';
-import {
-  VIEW_MODE_STORAGE_KEY,
-  ViewMode,
-  ViewModeMenu,
-} from '@/components/home/view-mode-menu';
-import { ThemedText } from '@/components/themed-text';
+import { VIEW_MODE_STORAGE_KEY, ViewMode, ViewModeMenu } from '@/components/home/view-mode-menu';
+import Button from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
 import { FONTS } from '@/constants/fonts';
-import { HABIT_COLORS, getContrastTextColor } from '@/constants/habit-colors';
-import { PlusIcon } from '@/constants/icons';
-import { Colors } from '@/constants/theme';
+import { getContrastTextColor } from '@/constants/habit-colors';
+import { CancelIcon, PlusIcon } from '@/constants/icons';
 import { useAuth } from '@/context/auth-context';
 import { useAppTheme } from '@/context/theme-context';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import {
-  getHabits,
-  isHabitScheduledForDate,
-  trackHabit,
-  untrackHabitToday,
-  updateHabitNotificationIds,
-} from '@/utils/actions';
-import {
-  getHabitTotalReminders,
-  refreshHabitNotifications,
-} from '@/utils/notifications';
+import { useHabitTracking } from '@/hooks/use-habit-tracking';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { getHabits, isHabitScheduledForDate, updateHabitNotificationIds } from '@/utils/actions';
+import { getLocalDateISO, isOnLocalDate } from '@/utils/dates';
+import { getHabitTotalReminders, refreshHabitNotifications } from '@/utils/notifications';
+import { dismissFirstHint, hasDismissedFirstHint } from '@/utils/onboarding';
 import { Habit } from '@/utils/types';
 
-function getTodayISO(): string {
-  return new Date().toISOString().split('T')[0];
-}
-
-function getGreeting(name?: string): { greeting: string; subtitle: string } {
+function getGreeting(name?: string): string {
   const hour = new Date().getHours();
   let timeGreeting = 'Good morning';
-  if (hour >= 12 && hour < 17) {
-    timeGreeting = 'Good afternoon';
-  } else if (hour >= 17 || hour < 5) {
-    timeGreeting = 'Good evening';
-  }
+  if (hour >= 12 && hour < 17) timeGreeting = 'Good afternoon';
+  else if (hour >= 17 || hour < 5) timeGreeting = 'Good evening';
+  return name ? `${timeGreeting}, ${name}` : timeGreeting;
+}
 
-  const title = name ? `${timeGreeting}, ${name}` : timeGreeting;
-  const subtitle = 'Make each day count';
-
-  return { greeting: title, subtitle };
+function isFullyCompleted(habit: Habit) {
+  const total = getHabitTotalReminders(habit);
+  return (habit.today_completed_count ?? 0) >= total && total > 0;
 }
 
 export default function HabitsScreen() {
-  const colorScheme = useColorScheme();
-  const currentTheme = colorScheme === 'dark' ? 'dark' : 'light';
+  const theme = useThemeColors();
   const { resetColor, activeColor } = useAppTheme();
   const { user } = useAuth();
+  const { track, untrack, celebrations } = useHabitTracking();
 
   const [viewMode, setViewMode] = useState<ViewMode>('list');
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayISO());
+  const [selectedDate, setSelectedDate] = useState<string>(getLocalDateISO());
   const [showFirstHint, setShowFirstHint] = useState(false);
   const hasSyncedNotifications = useRef(false);
 
   useEffect(() => {
     hasDismissedFirstHint().then((dismissed) => {
-      if (!dismissed) {
-        setShowFirstHint(true);
-      }
+      if (!dismissed) setShowFirstHint(true);
     });
-  }, []);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const saved = await AsyncStorage.getItem(VIEW_MODE_STORAGE_KEY);
-        if (saved === 'list' || saved === 'grid' || saved === 'card') {
-          setViewMode(saved);
-        }
-      } catch (e) {
-        console.error('Failed to load view mode from storage', e);
-      }
-    })();
+    AsyncStorage.getItem(VIEW_MODE_STORAGE_KEY)
+      .then((saved) => {
+        if (saved === 'list' || saved === 'grid' || saved === 'card') setViewMode(saved);
+      })
+      .catch((e) => console.error('Failed to load view mode from storage', e));
   }, []);
 
   useFocusEffect(
     useCallback(() => {
       resetColor();
+      // Picks up a new day if the screen stayed mounted past midnight.
+      setSelectedDate((d) => (d > getLocalDateISO() ? getLocalDateISO() : d));
     }, [resetColor])
   );
 
   const habitsQueryKey = useMemo(() => ['habits', selectedDate], [selectedDate]);
-
-  const {
-    data: habits,
-    isLoading,
-    isError,
-    error,
-  } = useQuery({
+  const { data: habits, isLoading, isError, error, refetch } = useQuery({
     queryKey: habitsQueryKey,
     queryFn: () => getHabits(selectedDate),
   });
 
+  // Reschedule reminders once per launch so they reflect today's progress.
   useEffect(() => {
-    if (habits && !hasSyncedNotifications.current) {
-      hasSyncedNotifications.current = true;
-
-      const silentlyRefreshNotifications = async () => {
-        try {
-          const habitsToNotify = habits.filter((h: any) => h.notify === 1);
-          const todayISO = getTodayISO();
-
-          for (const habit of habitsToNotify) {
-            const isDone =
-              (habit as Habit).last_completed_date?.startsWith(todayISO) ?? false;
-            const newIds = await refreshHabitNotifications(
-              habit,
-              (habit as any).today_tracked_minutes || 0,
-              isDone
-            );
-
-            await updateHabitNotificationIds({
-              id: (habit as Habit).id,
-              notification_ids: JSON.stringify(newIds),
-            });
-          }
-        } catch (error) {
-          console.error('Failed to background sync notifications:', error);
+    if (!habits || hasSyncedNotifications.current) return;
+    hasSyncedNotifications.current = true;
+    (async () => {
+      try {
+        const todayISO = getLocalDateISO();
+        for (const habit of habits.filter((h) => h.notify === 1)) {
+          const isDone = isOnLocalDate(habit.last_completed_date, todayISO);
+          const newIds = await refreshHabitNotifications(habit, habit.today_tracked_minutes || 0, isDone);
+          await updateHabitNotificationIds({ id: habit.id, notification_ids: JSON.stringify(newIds) });
         }
-      };
-
-      silentlyRefreshNotifications();
-    }
+      } catch (e) {
+        console.error('Failed to background sync notifications:', e);
+      }
+    })();
   }, [habits]);
 
-  const queryClient = useQueryClient();
-
-  const { mutate: mutateQuickTrack } = useMeridianMutation({
-    invalidateKeys: [['habits']],
-  });
-
-  const handleQuickTrack = async (habit: any) => {
-    if (showFirstHint) {
-      setShowFirstHint(false);
-      dismissFirstHint();
-    }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    const totalMinutes =
-      (habit.today_tracked_minutes || 0) + (habit.planned_time_minutes || 0);
-    const currentCompletedCount = (habit.today_completed_count || 0) + 1;
-    const totalReminders = getHabitTotalReminders(habit);
-    const isFullyDone = currentCompletedCount >= totalReminders;
-
-    const isToday = selectedDate === getTodayISO();
-    if (isToday) {
-      const newNotificationIds = await refreshHabitNotifications(
-        habit,
-        totalMinutes,
-        isFullyDone
-      );
-      await updateHabitNotificationIds({
-        id: habit.id,
-        notification_ids: JSON.stringify(newNotificationIds),
-      });
-    }
-
-    const entryDate = isToday ? new Date().toISOString() : `${selectedDate}T12:00:00.000Z`;
-
-    const trackedResult = await trackHabit({
-      habit_id: habit.id,
-      actual_time_minutes: habit.planned_time_minutes,
-      status: 'Completed',
-      entry_date: entryDate,
-      note: '',
-    });
-
-    queryClient.invalidateQueries({ queryKey: ['habits'] });
-    queryClient.invalidateQueries({ queryKey: ['habit_entries', habit.id] });
-    queryClient.invalidateQueries({ queryKey: ['habit-dates', habit.id] });
-
-    await mutateQuickTrack('track_habit', trackedResult);
+  const hideHint = () => {
+    if (!showFirstHint) return;
+    setShowFirstHint(false);
+    dismissFirstHint();
   };
 
-  const handleUntrack = async (habit: any) => {
-    if (showFirstHint) {
-      setShowFirstHint(false);
-      dismissFirstHint();
-    }
-    try {
-      const result = await untrackHabitToday(habit.id, selectedDate);
-      if (result) {
-        if (selectedDate === getTodayISO()) {
-          const newNotificationIds = await refreshHabitNotifications(habit, 0, false);
-          await updateHabitNotificationIds({
-            id: habit.id,
-            notification_ids: JSON.stringify(newNotificationIds),
-          });
-        }
-
-        queryClient.invalidateQueries({ queryKey: ['habits'] });
-        queryClient.invalidateQueries({ queryKey: ['habit_entries', habit.id] });
-        queryClient.invalidateQueries({ queryKey: ['habit-dates', habit.id] });
-
-        await mutateQuickTrack('delete_entry', result);
-      }
-    } catch (error) {
-      console.error('Error untracking habit:', error);
-    }
+  const handleTrack = (habit: Habit) => {
+    hideHint();
+    track(habit, selectedDate);
   };
 
-  const isFullyCompletedForSelectedDate = (habit: any) => {
-    const total = getHabitTotalReminders(habit);
-    const count = habit.today_completed_count ?? 0;
-    return count >= total && total > 0;
+  const handleUntrack = (habit: Habit) => {
+    hideHint();
+    untrack(habit, selectedDate);
   };
 
   const scheduledHabits = useMemo(() => {
@@ -232,18 +114,19 @@ export default function HabitsScreen() {
     return habits.filter((h) => isHabitScheduledForDate(h, selectedDate) || (h.today_completed_count ?? 0) > 0);
   }, [habits, selectedDate]);
 
-  const sortedHabits = useMemo(() => {
-    return scheduledHabits.slice().sort((a, b) => {
-      const aDone = isFullyCompletedForSelectedDate(a) ? 1 : 0;
-      const bDone = isFullyCompletedForSelectedDate(b) ? 1 : 0;
-      if (aDone !== bDone) return aDone - bDone;
-      const aDate = a.last_completed_date || '';
-      const bDate = b.last_completed_date || '';
-      return bDate.localeCompare(aDate);
-    });
-  }, [scheduledHabits]);
+  const sortedHabits = useMemo(
+    () =>
+      scheduledHabits.slice().sort((a, b) => {
+        const aDone = isFullyCompleted(a) ? 1 : 0;
+        const bDone = isFullyCompleted(b) ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        return (b.last_completed_date || '').localeCompare(a.last_completed_date || '');
+      }),
+    [scheduledHabits]
+  );
 
   const totalCount = scheduledHabits.length;
+  const hasAnyHabits = !!habits && habits.length > 0;
 
   const displayName = useMemo(() => {
     if (!user) return undefined;
@@ -253,240 +136,141 @@ export default function HabitsScreen() {
     return undefined;
   }, [user]);
 
-  const { greeting, subtitle } = getGreeting(displayName);
-  const themeColors = Colors[currentTheme];
+  const accentText = getContrastTextColor(activeColor.accent);
+  const openCreate = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    router.push('/(tabs)/create');
+  };
+
+  const viewProps = {
+    habits: sortedHabits,
+    onPressHabit: (h: Habit) => router.push(`/habits/${h.id}`),
+    onTrackHabit: handleTrack,
+    onUntrackHabit: handleUntrack,
+    isFullyCompleted,
+    celebrations,
+  };
 
   return (
-    <SafeAreaView
-      edges={['top', 'left', 'right']}
-      style={[styles.screen, { backgroundColor: themeColors.background }]}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.background }]}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.headerTextWrap}>
-            <Text
-              style={[
-                styles.greetingTitle,
-                { color: currentTheme === 'dark' ? '#FFFFFF' : '#11181C' },
-              ]}
-            >
-              {greeting}
+            <Text accessibilityRole="header" style={[styles.greetingTitle, { color: theme.textPrimary }]}>
+              {getGreeting(displayName)}
             </Text>
-            <Text
-              style={[
-                styles.greetingSubtitle,
-                { color: currentTheme === 'dark' ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)' },
-              ]}
-            >
-              {subtitle}
-            </Text>
+            <Text style={[styles.greetingSubtitle, { color: theme.textMuted }]}>Make each day count</Text>
           </View>
 
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push('/(tabs)/create');
-            }}
-            style={[
-              styles.newHabitBtn,
-              {
-                backgroundColor: activeColor.accent,
-              },
-            ]}
-            className='h-16 rounded-[18px]'
+            onPress={openCreate}
+            accessibilityRole="button"
+            accessibilityLabel="New habit"
+            style={[styles.newHabitBtn, { backgroundColor: activeColor.accent }]}
           >
-            <PlusIcon size={14} color={getContrastTextColor(activeColor.accent)} />
-            <Text
-              style={[
-                styles.newHabitBtnText,
-                { color: getContrastTextColor(activeColor.accent) },
-              ]}
-            >
+            <PlusIcon size={16} color={accentText} />
+            <Text maxFontSizeMultiplier={1.3} style={[styles.newHabitBtnText, { color: accentText }]}>
               New
             </Text>
           </TouchableOpacity>
         </View>
 
-        <DateSelector
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-          tintColor={themeColors.tint}
-        />
+        <DateSelector selectedDate={selectedDate} onSelectDate={setSelectedDate} tintColor={theme.tint} />
 
         {showFirstHint && totalCount > 0 && (
           <View
             style={[
               styles.firstHintBanner,
               {
-                backgroundColor: currentTheme === 'dark' ? '#1B2433' : '#F0F7FF',
-                borderColor: currentTheme === 'dark' ? '#2563EB40' : '#BAE6FD',
+                backgroundColor: theme.isDark ? '#1B2433' : '#F0F7FF',
+                borderColor: theme.isDark ? '#2563EB40' : '#BAE6FD',
               },
             ]}
           >
             <View style={styles.firstHintTextWrap}>
-              <Text
-                style={[
-                  styles.firstHintTitle,
-                  { color: currentTheme === 'dark' ? '#93C5FD' : '#0284C7' },
-                ]}
-              >
+              <Text style={[styles.firstHintTitle, { color: theme.isDark ? '#93C5FD' : '#0369A1' }]}>
                 Tap the circle when you&apos;re done
               </Text>
-              <Text
-                style={[
-                  styles.firstHintDesc,
-                  { color: currentTheme === 'dark' ? '#CBD5E1' : '#475569' },
-                ]}
-              >
-                Mark your habit session as completed to start building your streak!
+              <Text style={[styles.firstHintDesc, { color: theme.textSecondary }]}>
+                Each check-in builds your streak.
               </Text>
             </View>
-            <TouchableOpacity
-              onPress={() => {
-                setShowFirstHint(false);
-                dismissFirstHint();
-              }}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              style={styles.firstHintCloseBtn}
-            >
-              <Text
-                style={{
-                  fontFamily: FONTS.bold,
-                  fontSize: 15,
-                  color: currentTheme === 'dark' ? '#94A3B8' : '#64748B',
-                }}
-              >
-                ✕
-              </Text>
-            </TouchableOpacity>
+            <IconButton size={32} onPress={hideHint} accessibilityLabel="Dismiss tip">
+              <CancelIcon size={16} color={theme.textMuted} />
+            </IconButton>
           </View>
         )}
 
         {totalCount > 0 && !isLoading && !isError && (
           <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionTitleWrap}>
-              <Text
-                style={[
-                  styles.sectionHeadingText,
-                  { color: currentTheme === 'dark' ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.4)' },
-                ]}
-              >
-                HABITS
-              </Text>
-              <Text
-                style={[
-                  styles.sectionCountText,
-                  { color: currentTheme === 'dark' ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.25)' },
-                ]}
-              >
-                · {totalCount}
-              </Text>
-            </View>
-
-            <ViewModeMenu
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
-              tintColor={activeColor.accent}
-            />
+            <Text
+              accessibilityRole="header"
+              accessibilityLabel={`${totalCount} ${totalCount === 1 ? 'habit' : 'habits'}`}
+              style={[styles.sectionHeadingText, { color: theme.textMuted }]}
+            >
+              HABITS · {totalCount}
+            </Text>
+            <ViewModeMenu viewMode={viewMode} onChangeViewMode={setViewMode} tintColor={activeColor.accent} />
           </View>
         )}
 
         <View style={styles.habitsArea}>
           {isLoading ? (
             <View style={styles.centerContainer}>
-              <ActivityIndicator color={themeColors.tint} size="large" />
+              <ActivityIndicator color={theme.tint} size="large" accessibilityLabel="Loading habits" />
             </View>
           ) : isError ? (
-            <ThemedText type="default" style={styles.errorText}>
-              {error?.message}
-            </ThemedText>
+            <View style={styles.emptyContainer}>
+              <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>Couldn&apos;t load your habits</Text>
+              <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
+                {error?.message || 'Something went wrong reading your data.'}
+              </Text>
+              <Button title="Try again" variant="outline" size="md" onPress={() => refetch()} className="mt-4 px-6" />
+            </View>
           ) : totalCount === 0 ? (
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyEmoji}>🌱</Text>
-              <ThemedText style={styles.emptyTitle}>
-                {habits && habits.length > 0 ? 'No habits for this day' : 'Start your journey'}
-              </ThemedText>
-              <ThemedText style={styles.emptyDesc}>
-                {habits && habits.length > 0
-                  ? 'None of your habits are scheduled for this day. Relax and recharge!'
-                  : 'Create your first habit to begin building your daily rituals.'}
-              </ThemedText>
-              {(!habits || habits.length === 0) && (
+              <Text style={styles.emptyEmoji} accessibilityElementsHidden importantForAccessibility="no">
+                🌱
+              </Text>
+              <Text accessibilityRole="header" style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+                {hasAnyHabits ? 'Nothing scheduled' : 'Start your first habit'}
+              </Text>
+              <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
+                {hasAnyHabits
+                  ? selectedDate === getLocalDateISO()
+                    ? 'None of your habits are due today. Enjoy the rest.'
+                    : 'None of your habits were due on this day.'
+                  : 'Pick something small you can do every day.'}
+              </Text>
+              {!hasAnyHabits && (
                 <TouchableOpacity
                   activeOpacity={0.8}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    router.push('/(tabs)/create');
-                  }}
+                  onPress={openCreate}
+                  accessibilityRole="button"
                   style={[styles.emptyCreateBtn, { backgroundColor: activeColor.accent }]}
                 >
-                  <PlusIcon size={16} color={getContrastTextColor(activeColor.accent)} />
-                  <Text
-                    style={[
-                      styles.emptyCreateBtnText,
-                      { color: getContrastTextColor(activeColor.accent) },
-                    ]}
-                  >
-                    Create First Habit
-                  </Text>
+                  <PlusIcon size={16} color={accentText} />
+                  <Text style={[styles.emptyCreateBtnText, { color: accentText }]}>Create first habit</Text>
                 </TouchableOpacity>
               )}
             </View>
+          ) : viewMode === 'grid' ? (
+            <HabitGridView {...viewProps} />
+          ) : viewMode === 'card' ? (
+            <HabitCardView {...viewProps} />
           ) : (
-            <>
-              {viewMode === 'list' && (
-                <HabitListView
-                  habits={sortedHabits}
-                  onPressHabit={(h) => router.push(`/habits/${h.id}`)}
-                  onTrackHabit={handleQuickTrack}
-                  onUntrackHabit={handleUntrack}
-                  onTimerPress={() => {}}
-                  isFullyCompleted={isFullyCompletedForSelectedDate}
-                />
-              )}
-
-              {viewMode === 'grid' && (
-                <HabitGridView
-                  habits={sortedHabits}
-                  onPressHabit={(h) => router.push(`/habits/${h.id}`)}
-                  onTrackHabit={handleQuickTrack}
-                  onUntrackHabit={handleUntrack}
-                  onTimerPress={() => {}}
-                  isFullyCompleted={isFullyCompletedForSelectedDate}
-                />
-              )}
-
-              {viewMode === 'card' && (
-                <HabitCardView
-                  habits={sortedHabits}
-                  onPressHabit={(h) => router.push(`/habits/${h.id}`)}
-                  onTrackHabit={handleQuickTrack}
-                  onUntrackHabit={handleUntrack}
-                  onTimerPress={() => {}}
-                  isFullyCompleted={isFullyCompletedForSelectedDate}
-                />
-              )}
-            </>
+            <HabitListView {...viewProps} />
           )}
         </View>
-
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 110,
-    paddingTop: 12,
-  },
+  screen: { flex: 1 },
+  scrollContent: { paddingBottom: 110, paddingTop: 12 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -494,137 +278,44 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     marginBottom: 4,
   },
-  headerTextWrap: {
-    flex: 1,
-    paddingRight: 12,
-  },
-  greetingTitle: {
-    fontFamily: FONTS.bold,
-    fontSize: 26,
-    letterSpacing: -0.6,
-  },
-  greetingSubtitle: {
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    marginTop: 2,
-  },
-  progressCard: {
-    marginHorizontal: 20,
-    marginTop: 4,
-    marginBottom: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: 18,
-    borderWidth: 1,
-    shadowColor: '#000000',
-    shadowOpacity: 0.03,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 10,
-    elevation: 1,
-  },
-  progressTextRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  progressLabel: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    letterSpacing: 0.2,
-  },
-  progressValue: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressBar: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  habitsArea: {
-    flex: 1,
-  },
-  centerContainer: {
-    marginTop: 40,
-    alignItems: 'center',
-  },
-  errorText: {
-    fontFamily: FONTS.regular,
-    textAlign: 'center',
-    opacity: 0.5,
-    marginTop: 40,
-  },
-  emptyContainer: {
-    marginTop: 40,
-    alignItems: 'center',
-    paddingHorizontal: 36,
-  },
-  emptyEmoji: {
-    fontSize: 48,
-    marginBottom: 16,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.bold,
-    fontSize: 18,
-    textAlign: 'center',
-    marginBottom: 6,
-  },
-  emptyDesc: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    textAlign: 'center',
-    opacity: 0.5,
-    lineHeight: 18,
-  },
+  headerTextWrap: { flex: 1, paddingRight: 12 },
+  greetingTitle: { fontFamily: FONTS.bold, fontSize: 26, letterSpacing: -0.6 },
+  greetingSubtitle: { fontFamily: FONTS.medium, fontSize: 13, marginTop: 2 },
+  habitsArea: { flex: 1 },
+  centerContainer: { marginTop: 40, alignItems: 'center' },
+  emptyContainer: { marginTop: 40, alignItems: 'center', paddingHorizontal: 36 },
+  emptyEmoji: { fontSize: 48, marginBottom: 16 },
+  emptyTitle: { fontFamily: FONTS.bold, fontSize: 18, textAlign: 'center', marginBottom: 6 },
+  emptyDesc: { fontFamily: FONTS.regular, fontSize: 14, textAlign: 'center', lineHeight: 20 },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 22,
-    marginBottom: 12,
+    paddingLeft: 22,
+    paddingRight: 16,
+    marginBottom: 8,
     marginTop: 6,
   },
-  sectionTitleWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionHeadingText: {
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    letterSpacing: 1,
-  },
-  sectionCountText: {
-    fontFamily: FONTS.medium,
-    fontSize: 11,
-  },
+  sectionHeadingText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 1 },
   newHabitBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 20,
-    gap: 4,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    gap: 6,
     shadowColor: '#000',
     shadowOpacity: 0.12,
     shadowOffset: { width: 0, height: 2 },
     shadowRadius: 4,
     elevation: 2,
   },
-  newHabitBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 13,
-  },
+  newHabitBtnText: { fontFamily: FONTS.bold, fontSize: 14 },
   emptyCreateBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 12,
+    minHeight: 48,
+    paddingHorizontal: 20,
     borderRadius: 24,
     gap: 6,
     marginTop: 18,
@@ -634,35 +325,20 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 3,
   },
-  emptyCreateBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 14,
-  },
+  emptyCreateBtnText: { fontFamily: FONTS.bold, fontSize: 15 },
   firstHintBanner: {
     marginHorizontal: 20,
     marginBottom: 16,
-    padding: 14,
+    paddingVertical: 10,
+    paddingLeft: 14,
+    paddingRight: 4,
     borderRadius: 16,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  firstHintTextWrap: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  firstHintTitle: {
-    fontFamily: FONTS.bold,
-    fontSize: 14,
-    marginBottom: 3,
-  },
-  firstHintDesc: {
-    fontFamily: FONTS.regular,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  firstHintCloseBtn: {
-    padding: 4,
-  },
+  firstHintTextWrap: { flex: 1, paddingRight: 6 },
+  firstHintTitle: { fontFamily: FONTS.bold, fontSize: 14, marginBottom: 3 },
+  firstHintDesc: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
 });

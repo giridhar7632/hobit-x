@@ -1,6 +1,8 @@
 import { HABIT_NOTIFICATIONS } from '@/constants/messages';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { diffDays, formatLocalDate, getLocalDateISO, isOnLocalDate, toLocalDateISO } from './dates';
 import { Habit } from './types';
 
 export function getSmartNotification(
@@ -13,7 +15,7 @@ export function getSmartNotification(
         | 'reminder_message'
     >,
     scheduledHour?: number,
-    date: string = new Date().toISOString().slice(0, 10)
+    date: string = getLocalDateISO()
 ): {
     title: string;
     body: string;
@@ -305,16 +307,82 @@ export function getHabitTotalReminders(habit: any): number {
     return Math.min(5, count);
 }
 
+export type PermissionState = 'granted' | 'undetermined' | 'blocked';
+
+/** Reads the permission without showing the system prompt. */
+export async function getNotificationPermission(): Promise<PermissionState> {
+    if (Platform.OS === 'web') return 'blocked';
+    const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+    if (status === 'granted') return 'granted';
+    return canAskAgain === false || status === 'denied' ? 'blocked' : 'undetermined';
+}
+
+/**
+ * What turning a reminder on should do:
+ * - 'enable': permission is there, switch it on.
+ * - 'explain': show why we need it, then ask.
+ * - 'blocked': the system won't ask again; point to Settings.
+ */
+export function decideReminderToggle(permission: PermissionState): 'enable' | 'explain' | 'blocked' {
+    if (permission === 'granted') return 'enable';
+    if (permission === 'undetermined') return 'explain';
+    return 'blocked';
+}
+
+/** Shows the system prompt. Only call after the user asked for reminders. */
 export async function requestNotificationPermissions() {
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
+    if (existingStatus === 'granted') return true;
+    const { status } = await Notifications.requestPermissionsAsync();
+    return status === 'granted';
+}
 
-    if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
+const NOTIFICATIONS_ENABLED_KEY = '@hobit_notifications_enabled';
+
+/** App-wide reminder switch from Profile. Defaults to on. */
+export async function areRemindersEnabled(): Promise<boolean> {
+    try {
+        return (await AsyncStorage.getItem(NOTIFICATIONS_ENABLED_KEY)) !== 'false';
+    } catch {
+        return true;
     }
+}
 
-    return finalStatus === 'granted';
+export async function setRemindersEnabled(enabled: boolean) {
+    await AsyncStorage.setItem(NOTIFICATIONS_ENABLED_KEY, enabled ? 'true' : 'false');
+}
+
+export const REMINDER_CATEGORY = 'habit-reminder';
+export const ANDROID_REMINDER_CHANNEL = 'reminders';
+export const REMINDER_ACTION_DONE = 'done';
+export const REMINDER_ACTION_SKIP = 'skip';
+
+/** Registers the Done / Skip buttons shown on reminder notifications. */
+export async function setupReminderCategory() {
+    if (Platform.OS === 'web') return;
+    await Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY, [
+        {
+            identifier: REMINDER_ACTION_DONE,
+            buttonTitle: 'Done',
+            options: { opensAppToForeground: false },
+        },
+        {
+            identifier: REMINDER_ACTION_SKIP,
+            buttonTitle: 'Skip today',
+            options: { opensAppToForeground: false },
+        },
+    ]);
+}
+
+/** Cancels every scheduled habit reminder (used when reminders are switched off). */
+export async function cancelAllHabitReminders() {
+    if (Platform.OS === 'web') return;
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    for (const item of scheduled) {
+        if (item.identifier?.startsWith('habit-')) {
+            await Notifications.cancelScheduledNotificationAsync(item.identifier).catch(() => {});
+        }
+    }
 }
 
 export async function cancelHabitNotifications(
@@ -390,18 +458,19 @@ export async function refreshHabitNotifications(
     const notifyTimes = parseNotifyTimes(habit.notify_time);
     if (notifyTimes.length === 0) return [];
 
-    const hasPermission = await requestNotificationPermissions();
-    if (!hasPermission) return [];
+    // Never prompt from here: the prompt belongs to the moment the user turns a reminder on.
+    if (!(await areRemindersEnabled())) return [];
+    if ((await getNotificationPermission()) !== 'granted') return [];
 
     const targetDays = parseTargetDays(habit.target_days);
 
     const newIds: string[] = [];
     const progress = trackedMinutesToday / (habit.planned_time_minutes || 1);
-    const todayISO = new Date().toISOString().split('T')[0];
+    const todayISO = getLocalDateISO();
 
     const isDoneToday = isCompletedToday ||
         progress >= 1 ||
-        habit.last_completed_date?.startsWith(todayISO);
+        isOnLocalDate(habit.last_completed_date, todayISO);
 
     const WINDOW_DAYS = 7;
     const ADVANCE_MINUTES = 5;
@@ -430,11 +499,9 @@ export async function refreshHabitNotifications(
             } else if (habit.frequency === 'interval') {
                 const interval = Math.max(1, Number(habit.interval) || 1);
                 if (interval > 1) {
-                    const startDateStr = habit.start_date ? habit.start_date.split('T')[0] : todayISO;
-                    const start = new Date(startDateStr + 'T00:00:00');
-                    const diffMs = date.getTime() - start.getTime();
-                    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-                    isTargetDay = diffDays >= 0 && diffDays % interval === 0;
+                    const startDateStr = toLocalDateISO(habit.start_date) ?? todayISO;
+                    const daysSinceStart = diffDays(startDateStr, formatLocalDate(date));
+                    isTargetDay = daysSinceStart >= 0 && daysSinceStart % interval === 0;
                 }
             }
 
@@ -464,10 +531,17 @@ export async function refreshHabitNotifications(
 
             const id = await Notifications.scheduleNotificationAsync({
                 identifier,
-                content: { title, body, sound: true },
+                content: {
+                    title,
+                    body,
+                    sound: true,
+                    categoryIdentifier: REMINDER_CATEGORY,
+                    data: { habitId: habit.id, kind: 'reminder' },
+                },
                 trigger: {
                     type: Notifications.SchedulableTriggerInputTypes.DATE,
                     date: date,
+                    channelId: ANDROID_REMINDER_CHANNEL,
                 },
             });
             newIds.push(id);
@@ -486,7 +560,8 @@ export async function scheduleTimerNotification(habitName: string, seconds: numb
         },
         trigger: {
             type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-            seconds: Math.max(1, Math.round(seconds))
+            seconds: Math.max(1, Math.round(seconds)),
+            channelId: ANDROID_REMINDER_CHANNEL,
         },
     });
 

@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { recomputeAllHabitStats } from '@/utils/actions';
 import { getDb } from '@/utils/database';
 import { Habit, HabitEntry } from '@/utils/types';
 import { Platform } from 'react-native';
@@ -6,11 +7,55 @@ import { Platform } from 'react-native';
 // Global lock to prevent overlapping sync/migration processes
 let isSyncInProgress = false;
 
+const HABIT_COLUMNS = [
+  'id', 'user_id', 'name', 'description', 'color', 'time_spent', 'planned_time_minutes',
+  'frequency', 'target_days', 'interval', 'start_date', 'end_date', 'created_at',
+  'updated_at', 'notify', 'notify_time', 'base_points', 'total_points',
+  'current_streak', 'longest_streak', 'last_completed_date', 'last_active_date',
+  'notification_ids', 'time_of_day', 'icon', 'sort_order', 'completion_type',
+  'target_value', 'target_unit', 'reminder_message',
+];
+
+const ENTRY_COLUMNS = [
+  'id', 'habit_id', 'user_id', 'note', 'actual_time_minutes', 'entry_date',
+  'status', 'created_at', 'updated_at', 'points', 'streak_on_day',
+];
+
+/**
+ * Upsert that updates the row in place. INSERT OR REPLACE deletes the old
+ * row first, and with ON DELETE CASCADE that wipes every local entry of
+ * the habit, including ones that haven't been uploaded yet.
+ */
+function upsertSql(table: string, columns: string[]): string {
+  const placeholders = columns.map(() => '?').join(', ');
+  const updates = columns
+    .filter((c) => c !== 'id')
+    .map((c) => `"${c}" = excluded."${c}"`)
+    .join(', ');
+  return `INSERT INTO ${table} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})
+    ON CONFLICT(id) DO UPDATE SET ${updates}`;
+}
+
+/** Number of local mutations still waiting to be uploaded. */
+export async function getPendingOutboxCount(): Promise<number> {
+  if (Platform.OS === 'web') return 0;
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM outbox`);
+    return row?.cnt ?? 0;
+  } catch {
+    return 0; // outbox table not created yet
+  }
+}
+
 /**
  * Pulls all habits and habit entries for the authenticated user from Supabase
  * and merges them into the local SQLite database.
  */
-export async function pullFromCloud(userId: string, isInternal = false): Promise<{ success: boolean; count?: number }> {
+export async function pullFromCloud(
+  userId: string,
+  isInternal = false
+): Promise<{ success: boolean; count?: number; pending?: number }> {
   if (!isSupabaseConfigured() || !userId) return { success: false };
 
   if (isSyncInProgress && !isInternal) {
@@ -23,6 +68,16 @@ export async function pullFromCloud(userId: string, isInternal = false): Promise
   }
 
   try {
+    // Pulling while local changes are still queued would overwrite them with
+    // older server data. Upload first; pull once the outbox is empty.
+    if (!isInternal) {
+      const pending = await getPendingOutboxCount();
+      if (pending > 0) {
+        console.log(`[Sync] Pull skipped: ${pending} local change(s) not uploaded yet.`);
+        return { success: false, pending };
+      }
+    }
+
     const { data: remoteHabits, error: habitsError } = await supabase
       .from('habits')
       .select('*')
@@ -49,14 +104,7 @@ export async function pullFromCloud(userId: string, isInternal = false): Promise
         await db.withTransactionAsync(async () => {
           for (const habit of remoteHabits || []) {
             await db.runAsync(
-              `INSERT OR REPLACE INTO habits (
-                id, user_id, name, description, color, time_spent, planned_time_minutes,
-                frequency, target_days, interval, start_date, end_date, created_at,
-                updated_at, notify, notify_time, base_points, total_points,
-                current_streak, longest_streak, last_completed_date, last_active_date,
-                notification_ids, time_of_day, icon, sort_order, completion_type,
-                target_value, target_unit, reminder_message
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              upsertSql('habits', HABIT_COLUMNS),
               [
                 habit.id,
                 habit.user_id,
@@ -94,10 +142,7 @@ export async function pullFromCloud(userId: string, isInternal = false): Promise
 
           for (const entry of remoteEntries || []) {
             await db.runAsync(
-              `INSERT OR REPLACE INTO habit_entries (
-                id, habit_id, user_id, note, actual_time_minutes, entry_date,
-                status, created_at, updated_at, points, streak_on_day
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              upsertSql('habit_entries', ENTRY_COLUMNS),
               [
                 entry.id,
                 entry.habit_id,
@@ -118,6 +163,9 @@ export async function pullFromCloud(userId: string, isInternal = false): Promise
         console.error('[Sync] Error inserting remote data into SQLite transaction:', e);
         return { success: false };
       }
+
+      // Server streak fields may be stale; local history is the source of truth.
+      await recomputeAllHabitStats();
     }
 
     return {
@@ -155,11 +203,21 @@ export async function pushAllToCloud(userId: string, isInternal = false): Promis
   try {
     const db = await getDb();
     
-    await db.runAsync(`UPDATE habits SET user_id = ? WHERE user_id IS NULL OR user_id != ?`, [userId, userId]);
-    await db.runAsync(`UPDATE habit_entries SET user_id = ? WHERE user_id IS NULL OR user_id != ?`, [userId, userId]);
+    // Claim only unowned (guest) rows. Rows owned by another account that
+    // signed in on this device earlier must not be uploaded into this one.
+    await db.runAsync(`UPDATE habits SET user_id = ? WHERE user_id IS NULL`, [userId]);
+    await db.runAsync(
+      `UPDATE habit_entries SET user_id = ?
+       WHERE user_id IS NULL AND habit_id IN (SELECT id FROM habits WHERE user_id = ?)`,
+      [userId, userId]
+    );
 
     const localHabits = (await db.getAllAsync<Habit>(`SELECT * FROM habits WHERE user_id = ?`, [userId])) || [];
-    const localEntries = (await db.getAllAsync<HabitEntry>(`SELECT * FROM habit_entries WHERE user_id = ?`, [userId])) || [];
+    const localEntries =
+      (await db.getAllAsync<HabitEntry>(
+        `SELECT * FROM habit_entries WHERE habit_id IN (SELECT id FROM habits WHERE user_id = ?)`,
+        [userId]
+      )) || [];
 
     if (localHabits.length > 0) {
       const habitsToUpload = localHabits.map((h) => ({
@@ -255,9 +313,12 @@ export async function syncLocalAndCloud(userId: string): Promise<void> {
   try {
     console.log('[Sync] Starting local to cloud sync...');
     const pushRes = await pushAllToCloud(userId, true);
-    if (pushRes.success) {
-      console.log('[Sync] Guest habits pushed to cloud.');
+    if (!pushRes.success) {
+      // Don't pull over local data that failed to upload.
+      console.log('[Sync] Push failed; skipping pull to protect local data.');
+      return;
     }
+    console.log('[Sync] Local habits pushed to cloud.');
     const pullRes = await pullFromCloud(userId, true);
     if (pullRes.success) {
       console.log('[Sync] Remote habits pulled to local.');

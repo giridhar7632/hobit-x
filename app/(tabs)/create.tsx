@@ -3,13 +3,8 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useMeridianMutation, useQueryClient } from 'meridian-lite';
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  View
-} from 'react-native';
+import { Keyboard, View } from 'react-native';
+import type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { StepGoal } from '@/components/create/step-goal';
@@ -20,10 +15,13 @@ import { StepSchedule } from '@/components/create/step-schedule';
 import { StepSummary } from '@/components/create/step-summary';
 import { TemplatePickerScreen } from '@/components/create/template-picker-screen';
 import Button from '@/components/ui/button';
+import { KeyboardFormLayout } from '@/components/ui/keyboard-form-layout';
 import { getContrastTextColor, HABIT_COLORS } from '@/constants/habit-colors';
 import { HabitTemplate } from '@/constants/habit-templates';
+import { REVIEW_WITHOUT_REMINDER, WIZARD_LABELS, WIZARD_STEPS } from '@/constants/habit-wizard';
 import { ChevronIcon } from '@/constants/icons';
 import { Colors } from '@/constants/theme';
+import { useAuth } from '@/context/auth-context';
 import { useAppTheme } from '@/context/theme-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { createHabit } from '@/utils/actions';
@@ -74,41 +72,19 @@ const DEFAULT_DRAFT: HabitDraft = {
   reminder_message: '',
 };
 
-const STEP_TITLES: Record<number, { title: string; subtitle: string }> = {
-  1: {
-    title: 'Create your habit',
-    subtitle: 'Start with the basics.',
-  },
-  2: {
-    title: 'When does it happen?',
-    subtitle: 'Choose when this habit fits into your routine.',
-  },
-  3: {
-    title: 'What does success look like?',
-    subtitle: 'Choose how you want to track this habit.',
-  },
-  4: {
-    title: 'Want a reminder?',
-    subtitle: 'A little nudge can help you stay consistent.',
-  },
-  5: {
-    title: 'Review your habit',
-    subtitle: 'Confirm your ritual before you begin.',
-  },
-};
 
 export default function CreateScreen() {
   const [stage, setStage] = useState<WizardStage>('templates');
   const [draft, setDraft] = useState<HabitDraft>(DEFAULT_DRAFT);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<KeyboardAwareScrollViewRef>(null);
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const currentTheme = colorScheme === 'dark' ? 'dark' : 'light';
   const isDark = currentTheme === 'dark';
   const { setActiveColor, resetColor } = useAppTheme();
+  const { user } = useAuth();
 
   // Reset theme color on unmount
   useEffect(() => {
@@ -117,34 +93,12 @@ export default function CreateScreen() {
     };
   }, [resetColor]);
 
-  // Track keyboard visibility dynamically
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, () => {
-      setIsKeyboardVisible(true);
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setIsKeyboardVisible(false);
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   // Scroll to top when stage changes
   useEffect(() => {
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
   }, [stage]);
 
-  const handleScrollToInput = (yOffset: number) => {
-    setTimeout(() => {
-      scrollViewRef.current?.scrollTo({ y: yOffset, animated: true });
-    }, 100);
-  };
 
   const selectedColorDef = HABIT_COLORS[draft.color] || HABIT_COLORS.purple;
   const accentColor = selectedColorDef.accent;
@@ -194,7 +148,7 @@ export default function CreateScreen() {
   // Final submission
   const handleCreateHabit = async () => {
     if (!draft.name.trim()) {
-      Alert.alert('Missing Name', 'Please give your habit a name.');
+      Alert.alert('Add a name', 'Your habit needs a name before you can save it.');
       return;
     }
 
@@ -227,6 +181,7 @@ export default function CreateScreen() {
 
       const newHabit = await createHabit({
         id: habitId,
+        user_id: user?.id ?? null,
         name: draft.name.trim(),
         description: draft.description.trim() || null,
         color: draft.color,
@@ -257,7 +212,7 @@ export default function CreateScreen() {
       router.push(`/(tabs)/habits/${newHabit.id}`);
     } catch (error: any) {
       console.error('Error creating habit:', error);
-      Alert.alert('Error creating habit', error.message);
+      Alert.alert("Couldn't create the habit", error.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -293,245 +248,235 @@ export default function CreateScreen() {
   const bgColor = Colors[currentTheme].background;
 
   const isNextDisabled = stage === 1 && !draft.name.trim();
+  const numericStage = typeof stage === 'number' ? stage : 1;
+
+  const footerBottomPadding = insets.bottom > 0 ? insets.bottom + 8 : 16;
+
+  const footer = (
+    <View
+      style={{
+        paddingBottom: footerBottomPadding,
+        backgroundColor: isDark ? '#191A1D' : '#FFFFFF',
+        borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
+        borderTopWidth: 1,
+      }}
+      className="flex-row items-center justify-between px-5 pt-3.5 shadow-md shadow-black/5"
+    >
+      <Button
+        title={stage === 1 ? WIZARD_LABELS.cancel : WIZARD_LABELS.back}
+        variant="ghost"
+        size="md"
+        onPress={handleBack}
+        leftIcon={
+          numericStage > 1 ? (
+            <ChevronIcon
+              direction="left"
+              size={16}
+              color={isDark ? '#9CA3AF' : '#6B7280'}
+            />
+          ) : undefined
+        }
+      />
+
+      {numericStage < totalSteps ? (
+        <Button
+          title={stage === 4 && draft.notify ? WIZARD_LABELS.review : WIZARD_LABELS.next}
+          variant="accent"
+          accentColor={accentColor}
+          size="md"
+          disabled={isNextDisabled}
+          onPress={handleNext}
+          rightIcon={
+            <ChevronIcon
+              direction="right"
+              size={16}
+              color={getContrastTextColor(accentColor)}
+            />
+          }
+          className="min-w-[120px]"
+        />
+      ) : (
+        <Button
+          title={WIZARD_LABELS.create}
+          variant="accent"
+          accentColor={accentColor}
+          size="md"
+          loading={isSubmitting}
+          disabled={isSubmitting}
+          onPress={handleCreateHabit}
+          rightIcon={
+            !isSubmitting ? (
+              <ChevronIcon
+                direction="right"
+                size={16}
+                color={getContrastTextColor(accentColor)}
+              />
+            ) : undefined
+          }
+          className="min-w-[150px]"
+        />
+      )}
+    </View>
+  );
+
+
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={{ backgroundColor: bgColor }} className="flex-1">
-      <KeyboardAvoidingView
-        className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        {stage === 'templates' ? (
-          <TemplatePickerScreen
-            onSelectTemplate={handleSelectTemplate}
-            onSelectCustom={handleSelectCustom}
-            onBack={() => router.replace('/(tabs)/habits')}
+      {stage === 'templates' ? (
+        <TemplatePickerScreen
+          onSelectTemplate={handleSelectTemplate}
+          onSelectCustom={handleSelectCustom}
+          onBack={() => router.replace('/(tabs)/habits')}
+          accentColor={accentColor}
+        />
+      ) : (
+        <KeyboardFormLayout
+          ref={scrollViewRef}
+          footer={footer}
+          footerBottomPadding={footerBottomPadding}
+          contentContainerStyle={{ paddingBottom: 40, paddingTop: 8 }}
+        >
+          <StepProgressHeader
+            currentStep={typeof stage === 'number' ? stage : 1}
+            totalSteps={totalSteps}
+            title={
+              stage === 4 && !draft.notify
+                ? REVIEW_WITHOUT_REMINDER.title
+                : WIZARD_STEPS[stage]?.title || WIZARD_LABELS.create
+            }
+            subtitle={
+              stage === 4 && !draft.notify
+                ? REVIEW_WITHOUT_REMINDER.subtitle
+                : WIZARD_STEPS[stage]?.subtitle || ''
+            }
             accentColor={accentColor}
           />
-        ) : (
-          <View className="flex-1">
-            <ScrollView
-              ref={scrollViewRef}
-              className="flex-1"
-              contentContainerStyle={{
-                paddingBottom: 40,
-                paddingTop: 8,
+
+          {stage === 1 && (
+            <StepIdentity
+              icon={draft.icon}
+              onChangeIcon={(icon, color) => {
+                setDraft((d) => ({ ...d, icon, ...(color ? { color } : {}) }));
+                if (color) {
+                  setActiveColor(color);
+                }
               }}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-            >
-              <StepProgressHeader
-                currentStep={typeof stage === 'number' ? stage : 1}
-                totalSteps={totalSteps}
-                title={
-                  stage === 4 && !draft.notify
-                    ? 'Review your habit'
-                    : STEP_TITLES[stage]?.title || 'Create habit'
-                }
-                subtitle={
-                  stage === 4 && !draft.notify
-                    ? 'Review details or enable reminders.'
-                    : STEP_TITLES[stage]?.subtitle || ''
-                }
-                accentColor={accentColor}
-              />
-
-              {stage === 1 && (
-                <StepIdentity
-                  icon={draft.icon}
-                  onChangeIcon={(icon, color) => {
-                    setDraft((d) => ({ ...d, icon, ...(color ? { color } : {}) }));
-                    if (color) {
-                      setActiveColor(color);
-                    }
-                  }}
-                  name={draft.name}
-                  onChangeName={(name) => setDraft((d) => ({ ...d, name }))}
-                  description={draft.description}
-                  onChangeDescription={(description) =>
-                    setDraft((d) => ({ ...d, description }))
-                  }
-                  color={draft.color}
-                  onChangeColor={(color) => {
-                    setDraft((d) => ({ ...d, color }));
-                    setActiveColor(color);
-                  }}
-                  onFocusDescription={() => handleScrollToInput(140)}
-                />
-              )}
-
-              {stage === 2 && (
-                <StepSchedule
-                  timesOfDay={draft.times_of_day}
-                  onChangeTimesOfDay={(times_of_day) => {
-                    const defaultDates = getDefaultReminderTimesForSessions(times_of_day);
-                    setDraft((d) => ({
-                      ...d,
-                      times_of_day,
-                      notify_times: defaultDates,
-                    }));
-                  }}
-                  frequency={draft.frequency}
-                  onChangeFrequency={(frequency) =>
-                    setDraft((d) => ({ ...d, frequency }))
-                  }
-                  targetDays={draft.target_days}
-                  onChangeTargetDays={(target_days) =>
-                    setDraft((d) => ({ ...d, target_days }))
-                  }
-                  interval={draft.interval}
-                  onChangeInterval={(interval) =>
-                    setDraft((d) => ({ ...d, interval }))
-                  }
-                  accentColor={accentColor}
-                />
-              )}
-
-              {stage === 3 && (
-                <StepGoal
-                  completionType={draft.completion_type}
-                  onChangeCompletionType={(completion_type) =>
-                    setDraft((d) => ({ ...d, completion_type }))
-                  }
-                  plannedMinutes={draft.planned_time_minutes}
-                  onChangePlannedMinutes={(planned_time_minutes) =>
-                    setDraft((d) => ({ ...d, planned_time_minutes }))
-                  }
-                  targetValue={draft.target_value}
-                  onChangeTargetValue={(target_value) =>
-                    setDraft((d) => ({ ...d, target_value }))
-                  }
-                  targetUnit={draft.target_unit}
-                  onChangeTargetUnit={(target_unit) =>
-                    setDraft((d) => ({ ...d, target_unit }))
-                  }
-                  accentColor={accentColor}
-                  onFocusPlannedMinutes={() => handleScrollToInput(120)}
-                  onFocusTargetValue={() => handleScrollToInput(160)}
-                  onFocusTargetUnit={() => handleScrollToInput(240)}
-                />
-              )}
-
-              {stage === 4 && (
-                <StepReminder
-                  notify={draft.notify}
-                  onChangeNotify={(notify) => setDraft((d) => ({ ...d, notify }))}
-                  notifyTimes={draft.notify_times}
-                  onChangeNotifyTimes={(notify_times) =>
-                    setDraft((d) => ({ ...d, notify_times }))
-                  }
-                  reminderMessage={draft.reminder_message}
-                  onChangeReminderMessage={(reminder_message) =>
-                    setDraft((d) => ({ ...d, reminder_message }))
-                  }
-                  name={draft.name}
-                  accentColor={accentColor}
-                  icon={draft.icon}
-                  description={draft.description}
-                  color={draft.color}
-                  timesOfDay={draft.times_of_day}
-                  frequency={draft.frequency}
-                  targetDays={draft.target_days}
-                  interval={draft.interval}
-                  completionType={draft.completion_type}
-                  plannedMinutes={draft.planned_time_minutes}
-                  targetValue={draft.target_value}
-                  targetUnit={draft.target_unit}
-                  onJumpToStep={(s) => setStage(s as WizardStage)}
-                  onFocusReminderMessage={() => handleScrollToInput(260)}
-                />
-              )}
-
-              {stage === 5 && (
-                <StepSummary
-                  icon={draft.icon}
-                  name={draft.name}
-                  description={draft.description}
-                  color={draft.color}
-                  timesOfDay={draft.times_of_day}
-                  frequency={draft.frequency}
-                  targetDays={draft.target_days}
-                  interval={draft.interval}
-                  completionType={draft.completion_type}
-                  plannedMinutes={draft.planned_time_minutes}
-                  targetValue={draft.target_value}
-                  targetUnit={draft.target_unit}
-                  notify={draft.notify}
-                  notifyTimes={draft.notify_times}
-                  reminderMessage={draft.reminder_message}
-                  accentColor={accentColor}
-                  onJumpToStep={(s) => setStage(s as WizardStage)}
-                />
-              )}
-            </ScrollView>
-
-            <View
-              style={{
-                paddingBottom: isKeyboardVisible ? 12 : (insets.bottom > 0 ? insets.bottom + 8 : 16),
-                backgroundColor: isDark ? '#191A1D' : '#FFFFFF',
-                borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
-                borderTopWidth: 1,
+              name={draft.name}
+              onChangeName={(name) => setDraft((d) => ({ ...d, name }))}
+              description={draft.description}
+              onChangeDescription={(description) =>
+                setDraft((d) => ({ ...d, description }))
+              }
+              color={draft.color}
+              onChangeColor={(color) => {
+                setDraft((d) => ({ ...d, color }));
+                setActiveColor(color);
               }}
-              className="flex-row items-center justify-between px-5 pt-3.5 shadow-md shadow-black/5"
-            >
-              <Button
-                title={stage === 1 ? 'Cancel' : 'Back'}
-                variant="ghost"
-                size="md"
-                onPress={handleBack}
-                leftIcon={
-                  stage > 1 ? (
-                    <ChevronIcon
-                      direction="left"
-                      size={16}
-                      color={isDark ? '#9CA3AF' : '#6B7280'}
-                    />
-                  ) : undefined
-                }
-              />
+            />
+          )}
 
-              {stage < totalSteps ? (
-                <Button
-                  title={stage === 4 && draft.notify ? 'Review' : 'Next'}
-                  variant="accent"
-                  accentColor={accentColor}
-                  size="md"
-                  disabled={isNextDisabled}
-                  onPress={handleNext}
-                  rightIcon={
-                    <ChevronIcon
-                      direction="right"
-                      size={16}
-                      color={getContrastTextColor(accentColor)}
-                    />
-                  }
-                  className="min-w-[120px]"
-                />
-              ) : (
-                <Button
-                  title="Create Habit"
-                  variant="accent"
-                  accentColor={accentColor}
-                  size="md"
-                  loading={isSubmitting}
-                  disabled={isSubmitting}
-                  onPress={handleCreateHabit}
-                  rightIcon={
-                    !isSubmitting ? (
-                      <ChevronIcon
-                        direction="right"
-                        size={16}
-                        color={getContrastTextColor(accentColor)}
-                      />
-                    ) : undefined
-                  }
-                  className="min-w-[150px]"
-                />
-              )}
-            </View>
-          </View>
-        )}
-      </KeyboardAvoidingView>
+          {stage === 2 && (
+            <StepSchedule
+              timesOfDay={draft.times_of_day}
+              onChangeTimesOfDay={(times_of_day) => {
+                const defaultDates = getDefaultReminderTimesForSessions(times_of_day);
+                setDraft((d) => ({
+                  ...d,
+                  times_of_day,
+                  notify_times: defaultDates,
+                }));
+              }}
+              frequency={draft.frequency}
+              onChangeFrequency={(frequency) =>
+                setDraft((d) => ({ ...d, frequency }))
+              }
+              targetDays={draft.target_days}
+              onChangeTargetDays={(target_days) =>
+                setDraft((d) => ({ ...d, target_days }))
+              }
+              interval={draft.interval}
+              onChangeInterval={(interval) =>
+                setDraft((d) => ({ ...d, interval }))
+              }
+              accentColor={accentColor}
+            />
+          )}
+
+          {stage === 3 && (
+            <StepGoal
+              completionType={draft.completion_type}
+              onChangeCompletionType={(completion_type) =>
+                setDraft((d) => ({ ...d, completion_type }))
+              }
+              plannedMinutes={draft.planned_time_minutes}
+              onChangePlannedMinutes={(planned_time_minutes) =>
+                setDraft((d) => ({ ...d, planned_time_minutes }))
+              }
+              targetValue={draft.target_value}
+              onChangeTargetValue={(target_value) =>
+                setDraft((d) => ({ ...d, target_value }))
+              }
+              targetUnit={draft.target_unit}
+              onChangeTargetUnit={(target_unit) =>
+                setDraft((d) => ({ ...d, target_unit }))
+              }
+              accentColor={accentColor}
+            />
+          )}
+
+          {stage === 4 && (
+            <StepReminder
+              notify={draft.notify}
+              onChangeNotify={(notify) => setDraft((d) => ({ ...d, notify }))}
+              notifyTimes={draft.notify_times}
+              onChangeNotifyTimes={(notify_times) =>
+                setDraft((d) => ({ ...d, notify_times }))
+              }
+              reminderMessage={draft.reminder_message}
+              onChangeReminderMessage={(reminder_message) =>
+                setDraft((d) => ({ ...d, reminder_message }))
+              }
+              name={draft.name}
+              accentColor={accentColor}
+              icon={draft.icon}
+              description={draft.description}
+              color={draft.color}
+              timesOfDay={draft.times_of_day}
+              frequency={draft.frequency}
+              targetDays={draft.target_days}
+              interval={draft.interval}
+              completionType={draft.completion_type}
+              plannedMinutes={draft.planned_time_minutes}
+              targetValue={draft.target_value}
+              targetUnit={draft.target_unit}
+              onJumpToStep={(s) => setStage(s as WizardStage)}
+            />
+          )}
+
+          {stage === 5 && (
+            <StepSummary
+              icon={draft.icon}
+              name={draft.name}
+              description={draft.description}
+              color={draft.color}
+              timesOfDay={draft.times_of_day}
+              frequency={draft.frequency}
+              targetDays={draft.target_days}
+              interval={draft.interval}
+              completionType={draft.completion_type}
+              plannedMinutes={draft.planned_time_minutes}
+              targetValue={draft.target_value}
+              targetUnit={draft.target_unit}
+              notify={draft.notify}
+              notifyTimes={draft.notify_times}
+              reminderMessage={draft.reminder_message}
+              accentColor={accentColor}
+              onJumpToStep={(s) => setStage(s as WizardStage)}
+            />
+          )}
+        </KeyboardFormLayout>
+      )}
     </SafeAreaView>
   );
 }

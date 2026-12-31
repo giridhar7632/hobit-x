@@ -43,7 +43,7 @@ export default function AuthScreen() {
         router.replace('/(tabs)/habits');
       }
     } catch (e: any) {
-      Alert.alert('Error', e.message || 'Failed to sign in');
+      Alert.alert("Couldn't sign in", e.message || 'Google sign-in failed. Try again.');
     } finally {
       setIsSigningIn(false);
     }

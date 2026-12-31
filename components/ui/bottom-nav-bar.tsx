@@ -10,8 +10,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FONTS } from '@/constants/fonts';
 import { CalendarIcon, HomeIcon, UserIcon } from '@/constants/icons';
 import { useAppTheme } from '@/context/theme-context';
+import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export type BottomNavBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
@@ -65,7 +67,7 @@ export function BottomNavBar({ state, descriptors, navigation }: BottomNavBarPro
         },
       ]}
     >
-      <View style={styles.tabsRow}>
+      <View style={styles.tabsRow} accessibilityRole="tablist">
         {visibleRoutes.map((route) => {
           const { options } = descriptors[route.key];
           const isFocused = state.routes[state.index]?.name === route.name;
@@ -104,14 +106,14 @@ export function BottomNavBar({ state, descriptors, navigation }: BottomNavBarPro
           const iconColor = isFocused
             ? activeTabColor
             : isDark
-            ? '#71717A'
-            : '#9CA3AF';
+            ? Colors.dark.tabIconDefault
+            : Colors.light.tabIconDefault;
 
           return (
             <TouchableOpacity
               key={route.key}
-              accessibilityRole="button"
-              accessibilityState={isFocused ? { selected: true } : {}}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isFocused }}
               accessibilityLabel={options.tabBarAccessibilityLabel || label}
               testID={options.tabBarButtonTestID}
               onPress={onPress}
@@ -131,11 +133,12 @@ export function BottomNavBar({ state, descriptors, navigation }: BottomNavBarPro
               </View>
 
               <Text
+                maxFontSizeMultiplier={1.2}
                 style={[
                   styles.tabLabel,
                   {
                     color: iconColor,
-                    fontWeight: isFocused ? '700' : '500',
+                    fontFamily: isFocused ? FONTS.bold : FONTS.medium,
                   },
                 ]}
               >
@@ -189,6 +192,7 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 4,
@@ -202,7 +206,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 11,
+    fontSize: 12,
     letterSpacing: 0.2,
   },
 });

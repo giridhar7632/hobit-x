@@ -16,19 +16,45 @@ export const Colors = {
     surface: '#F2F1EE',
     tint: tintColorLight,
     icon: '#687076',
-    tabIconDefault: '#687076',
+    tabIconDefault: '#5F6670',
     tabIconSelected: tintColorLight,
+    /** Cards and grouped lists. */
+    card: '#FFFFFF',
+    /** Inset rows inside cards. */
+    cardAlt: '#F6F8FA',
+    /** Text tokens. Each passes 4.5:1 on background, surface, card and cardAlt. */
+    textPrimary: '#11181C',
+    textSecondary: '#4B5563',
+    textMuted: '#5F6670',
+    /** Disabled text. Exempt from contrast rules, never use for content. */
+    textDisabled: '#A3A9B0',
+    border: 'rgba(0,0,0,0.08)',
+    danger: '#C62828',
+    success: '#047857',
+    warning: '#A04A08',
   },
   dark: {
     text: '#ECEDEE',
     background: '#151718',
-    surface: '#27272a',
+    surface: '#27272A',
     tint: tintColorDark,
     icon: '#9BA1A6',
     tabIconDefault: '#9BA1A6',
     tabIconSelected: tintColorDark,
+    card: '#1C1D20',
+    cardAlt: '#232428',
+    textPrimary: '#ECEDEE',
+    textSecondary: '#C4C7CC',
+    textMuted: '#9BA1A6',
+    textDisabled: '#5C6166',
+    border: 'rgba(255,255,255,0.08)',
+    danger: '#F87171',
+    success: '#34D399',
+    warning: '#FBBF24',
   },
 };
+
+export type ThemeColors = (typeof Colors)['light'];
 
 export const Fonts = Platform.select({
   ios: {

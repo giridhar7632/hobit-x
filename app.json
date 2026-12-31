@@ -62,7 +62,8 @@
           }
         }
       ],
-      "./plugins/withAndroidAbiFilters.js"
+      "./plugins/withAndroidAbiFilters.js",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

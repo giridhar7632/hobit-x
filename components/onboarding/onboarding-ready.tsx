@@ -11,11 +11,12 @@ import Animated, {
   withDelay,
   withSpring,
   withTiming,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Button from '@/components/ui/button';
-import { HABIT_COLORS } from '@/constants/habit-colors';
+import { getContrastTextColor, getReadableAccentColor, HABIT_COLORS } from '@/constants/habit-colors';
 import { GoogleIcon, renderHabitIcon, TickIcon } from '@/constants/icons';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { formatHabitSchedule, formatTimesOfDay } from '@/utils/notifications';
@@ -27,6 +28,10 @@ interface OnboardingReadyProps {
   onContinueAsGuest: () => void;
   isSubmitting?: boolean;
   accentColor?: string;
+  /** Opens the full setup steps to change the habit before starting. */
+  onCustomize?: () => void;
+  /** Goes back to the previous screen. */
+  onBack?: () => void;
 }
 
 export function OnboardingReady({
@@ -35,9 +40,12 @@ export function OnboardingReady({
   onContinueAsGuest,
   isSubmitting = false,
   accentColor = '#4655E0',
+  onCustomize,
+  onBack,
 }: OnboardingReadyProps) {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const reduceMotion = useReducedMotion();
 
   const bgColor = isDark ? '#141517' : '#FAF9F6';
   const colorDef = HABIT_COLORS[draft.color] || HABIT_COLORS.purple;
@@ -57,6 +65,11 @@ export function OnboardingReady({
 
   useEffect(() => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (reduceMotion) {
+      for (const v of [iconOpacity, iconScale, headerOpacity, cardOpacity, footerOpacity]) v.value = 1;
+      for (const v of [headerTranslateY, cardTranslateY, footerTranslateY]) v.value = 0;
+      return;
+    }
 
     iconOpacity.value = withTiming(1, {
       duration: 380,
@@ -94,7 +107,7 @@ export function OnboardingReady({
       320,
       withSpring(0, { damping: 25, stiffness: 200 })
     );
-  }, [cardOpacity, cardTranslateY, footerOpacity, footerTranslateY, headerOpacity, headerTranslateY, iconOpacity, iconScale]);
+  }, [cardOpacity, cardTranslateY, footerOpacity, footerTranslateY, headerOpacity, headerTranslateY, iconOpacity, iconScale, reduceMotion]);
 
   const iconAnimatedStyle = useAnimatedStyle(() => ({
     opacity: iconOpacity.value,
@@ -151,11 +164,11 @@ export function OnboardingReady({
 
         <Animated.View style={[{ alignItems: 'center' }, headerAnimatedStyle]}>
           <Text className="text-3xl font-pbold text-center tracking-tight text-gray-900 dark:text-gray-100 mb-2.5">
-            You&apos;re ready to begin.
+            You&apos;re ready to start
           </Text>
 
           <Text className="text-sm font-pregular leading-5 text-center text-gray-500 dark:text-gray-400 max-w-[300px] mb-8">
-            Your first habit is ready. Small actions become meaningful when you show up consistently.
+            Sign in to back up your habits, or start right away on this device.
           </Text>
         </Animated.View>
 
@@ -171,7 +184,7 @@ export function OnboardingReady({
             }}
             className="w-14 h-14 rounded-2xl items-center justify-center mr-3.5"
           >
-            {renderHabitIcon(draft.icon, '#1C1C1E', 28)}
+            {renderHabitIcon(draft.icon, getContrastTextColor(colorDef.pastelBg), 28)}
           </View>
 
           <View className="flex-1 gap-1">
@@ -182,12 +195,24 @@ export function OnboardingReady({
               {frequencyLabel} · {goalSummary}
             </Text>
             {timesOfDayLabel !== 'Anytime' && (
-              <Text style={{ color: habitAccent }} className="text-xs font-pmedium">
+              <Text style={{ color: getReadableAccentColor(draft.color, isDark) }} className="text-xs font-pmedium">
                 {timesOfDayLabel}
               </Text>
             )}
           </View>
         </Animated.View>
+
+        {onCustomize ? (
+          <Button
+            title="Customize this habit"
+            variant="ghost"
+            size="md"
+            onPress={onCustomize}
+            disabled={isSubmitting}
+            accessibilityHint="Change the name, schedule, goal or reminder"
+            className="mt-3"
+          />
+        ) : null}
       </View>
 
       <Animated.View
@@ -206,13 +231,16 @@ export function OnboardingReady({
         />
 
         <Button
-          title="Skip for now · Start tracking"
+          title="Start without an account"
           variant="ghost"
           size="md"
           disabled={isSubmitting}
           onPress={onContinueAsGuest}
           className="w-full"
         />
+        {onBack ? (
+          <Button title="Back" variant="ghost" size="md" disabled={isSubmitting} onPress={onBack} className="w-full" />
+        ) : null}
       </Animated.View>
     </SafeAreaView>
   );

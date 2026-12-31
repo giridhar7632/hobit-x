@@ -39,7 +39,10 @@ export function TemplatePickerScreen({
           <TouchableOpacity
             activeOpacity={0.7}
             onPress={onBack}
-            className="w-10 h-10 rounded-full items-center justify-center border border-black/5 dark:border-white/10 bg-white dark:bg-[#1F2023] mb-3 shadow-sm shadow-black/5"
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            className="w-11 h-11 rounded-full items-center justify-center border border-black/5 dark:border-white/10 bg-white dark:bg-[#1F2023] mb-3 shadow-sm shadow-black/5"
           >
             <ChevronIcon direction="left" size={18} color={textColor} />
           </TouchableOpacity>
@@ -48,7 +51,7 @@ export function TemplatePickerScreen({
           Let&apos;s build a new habit
         </Text>
         <Text className="text-sm leading-5 font-pregular text-neutral-500 dark:text-neutral-400 max-w-[320px]">
-          Start with your own goal or pick from our curated rituals.
+          Pick a ready-made habit or start from a blank one.
         </Text>
       </View>
 

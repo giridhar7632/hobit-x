@@ -127,7 +127,7 @@ export function StepSummary({
             </Text>
             {description ? (
               <Text
-                className="font-pregular text-xs text-neutral-400 dark:text-neutral-500"
+                className="font-pregular text-xs text-neutral-500 dark:text-neutral-400"
                 numberOfLines={2}
               >
                 {description}
@@ -180,7 +180,7 @@ export function StepSummary({
           </View>
 
           <View className="flex-1 gap-0.5">
-            <Text className="font-pbold text-[10px] tracking-wider uppercase text-neutral-400 dark:text-neutral-500">
+            <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-500 dark:text-neutral-400">
               SCHEDULE
             </Text>
             <Text style={{ color: textColor }} className="font-psemibold text-sm">
@@ -217,7 +217,7 @@ export function StepSummary({
           </View>
 
           <View className="flex-1 gap-0.5">
-            <Text className="font-pbold text-[10px] tracking-wider uppercase text-neutral-400 dark:text-neutral-500">
+            <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-500 dark:text-neutral-400">
               DAILY TARGET
             </Text>
             <Text style={{ color: textColor }} className="font-psemibold text-sm">
@@ -256,7 +256,7 @@ export function StepSummary({
           </View>
 
           <View className="flex-1 gap-0.5">
-            <Text className="font-pbold text-[10px] tracking-wider uppercase text-neutral-400 dark:text-neutral-500">
+            <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-500 dark:text-neutral-400">
               REMINDERS
             </Text>
             <Text style={{ color: textColor }} className="font-psemibold text-sm">
@@ -273,7 +273,7 @@ export function StepSummary({
               >
                 {reminderMessage.trim()
                   ? `"${reminderMessage.trim()}"`
-                  : 'Dynamic encouragement active'}
+                  : 'A different short message each time'}
               </Text>
             )}
           </View>
@@ -286,7 +286,7 @@ export function StepSummary({
         className="flex-row items-center px-3.5 py-2.5 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] gap-2 bg-black/[0.02] dark:bg-white/[0.03]"
       >
         <SparklesIcon size={16} color={accentColor} />
-        <Text className="font-pmedium text-xs flex-1 text-neutral-400 dark:text-neutral-500">
+        <Text className="font-pmedium text-xs flex-1 text-neutral-500 dark:text-neutral-400">
           Small, repeated actions shape lasting transformation.
         </Text>
       </View>

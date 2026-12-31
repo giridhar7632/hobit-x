@@ -1,6 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AUTH_SESSION_STORAGE_KEY } from '@/context/auth-context';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { APP_NAME, databaseMigrations } from '@/utils/database';
-import { Habit, HabitEntry } from '@/utils/types';
+import { Habit } from '@/utils/types';
 import { MutationRecord } from 'meridian-lite';
 
 export { APP_NAME, databaseMigrations };
@@ -15,10 +17,21 @@ export async function handleSync(mutation: MutationRecord): Promise<void> {
     data: { session },
   } = await supabase.auth.getSession();
 
-  const user = session?.user;
+  let user = session?.user;
   if (!user) {
-    // User is in guest/local mode; mutations are stored locally
-    return;
+    const hasAccount = await AsyncStorage.getItem(AUTH_SESSION_STORAGE_KEY).catch(() => null);
+    if (!hasAccount) {
+      // Guest/local mode: nothing to upload. The change already lives in SQLite.
+      return;
+    }
+    // Signed in on this device, but the token couldn't be loaded or refreshed
+    // (weak network, expired token). Throw so the mutation stays queued;
+    // returning here would make Meridian drop it as "synced".
+    const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({ data: { session: null } }));
+    user = refreshed?.session?.user;
+    if (!user) {
+      throw new Error('[MeridianSync] No active session yet; will retry.');
+    }
   }
 
   const { type, payload } = mutation;

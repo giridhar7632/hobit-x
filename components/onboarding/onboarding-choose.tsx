@@ -54,7 +54,10 @@ export function OnboardingChoose({
               Haptics.selectionAsync();
               onBack();
             }}
-            className="w-10 h-10 rounded-full items-center justify-center border border-black/5 dark:border-white/10 bg-white dark:bg-[#1F2023] mb-4 shadow-sm shadow-black/5"
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            className="w-11 h-11 rounded-full items-center justify-center border border-black/5 dark:border-white/10 bg-white dark:bg-[#1F2023] mb-4 shadow-sm shadow-black/5"
           >
             <ChevronIcon direction="left" size={18} color={textColor} />
           </TouchableOpacity>
@@ -63,7 +66,7 @@ export function OnboardingChoose({
             Choose your first habit
           </Text>
           <Text className="text-sm leading-5 font-pregular text-neutral-500 dark:text-neutral-400 max-w-[320px]">
-            Pick one to get started, or create your own ritual from scratch.
+            Pick one to start with. You can change any detail later.
           </Text>
         </View>
 

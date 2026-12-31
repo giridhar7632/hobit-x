@@ -9,7 +9,7 @@ import { Platform } from 'react-native';
 WebBrowser.maybeCompleteAuthSession();
 
 const GUEST_STORAGE_KEY = '@hobit_guest_mode';
-const AUTH_SESSION_STORAGE_KEY = '@hobit_auth_session';
+export const AUTH_SESSION_STORAGE_KEY = '@hobit_auth_session';
 
 export type AuthStatus = 'INITIALIZING' | 'AUTHENTICATED' | 'GUEST' | 'UNAUTHENTICATED';
 

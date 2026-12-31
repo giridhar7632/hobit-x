@@ -96,7 +96,7 @@ export function HabitTemplatePicker({
                 Create Custom Habit
               </Text>
               <Text className="text-xs font-pregular text-neutral-500 dark:text-neutral-400">
-                Build your own ritual from scratch
+                Start from a blank habit
               </Text>
             </View>
 
@@ -105,7 +105,7 @@ export function HabitTemplatePicker({
 
           <View className="flex-row items-center mb-4">
             <View className="flex-1 h-[1px] bg-black/5 dark:bg-white/10" />
-            <Text className="px-3 text-[11px] font-psemibold tracking-wider uppercase text-neutral-400 dark:text-neutral-500">
+            <Text className="px-3 text-xs font-psemibold tracking-wider uppercase text-neutral-500 dark:text-neutral-400">
               Or start with a template
             </Text>
             <View className="flex-1 h-[1px] bg-black/5 dark:bg-white/10" />
@@ -145,7 +145,7 @@ export function HabitTemplatePicker({
                 style={{
                   color: isSelected ? countTextActive : countTextInactive,
                 }}
-                className="text-[11px] font-psemibold"
+                className="text-xs font-psemibold"
               >
                 {count}
               </Text>

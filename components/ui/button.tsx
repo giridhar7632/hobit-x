@@ -7,11 +7,12 @@ import {
   Text,
   TextStyle,
   TouchableOpacity,
-  useColorScheme,
-  ViewStyle
+  ViewStyle,
 } from "react-native";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 import { getContrastTextColor } from "@/constants/habit-colors";
+import { Colors } from "@/constants/theme";
 
 export type ButtonVariant =
   | "primary"
@@ -44,6 +45,9 @@ export interface ButtonProps {
   children?: React.ReactNode;
   enableHaptics?: boolean;
   hitSlop?: Insets | number;
+  /** Defaults to the title. Required when the button has no title. */
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
 }
 
 export default function Button({
@@ -66,6 +70,8 @@ export default function Button({
   children,
   enableHaptics = true,
   hitSlop = { top: 10, bottom: 10, left: 10, right: 10 },
+  accessibilityLabel,
+  accessibilityHint,
 }: ButtonProps) {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
@@ -88,13 +94,13 @@ export default function Button({
     switch (size) {
       case "sm":
         return {
-          container: "h-9 px-3.5 rounded-xl gap-1.5",
-          text: "text-xs font-pbold",
+          container: "min-h-[44px] px-3.5 rounded-xl gap-1.5",
+          text: "text-sm font-pbold",
           spinnerSize: "small" as const,
         };
       case "md":
         return {
-          container: "h-12 px-5 rounded-2xl gap-2",
+          container: "min-h-[48px] px-5 rounded-2xl gap-2",
           text: "text-sm font-pbold",
           spinnerSize: "small" as const,
         };
@@ -102,7 +108,7 @@ export default function Button({
       case "default":
       default:
         return {
-          container: "h-16 px-6 rounded-[18px] gap-2.5",
+          container: "min-h-[56px] px-6 rounded-[18px] gap-2.5",
           text: "text-base font-pbold",
           spinnerSize: "small" as const,
         };
@@ -145,7 +151,7 @@ export default function Button({
           text: isDark ? "text-neutral-100" : "text-neutral-900",
           inlineStyle: {
             backgroundColor: "transparent",
-            borderColor: isDark ? "#404040" : "#D4D4D4",
+            borderColor: isDark ? "#52525B" : "#A1A1AA",
           },
           inlineTextStyle: {
             color: isDark ? "#F5F5F5" : "#171717",
@@ -161,7 +167,7 @@ export default function Button({
             backgroundColor: "transparent",
           },
           inlineTextStyle: {
-            color: isDark ? "#D4D4D4" : "#525252",
+            color: isDark ? Colors.dark.textSecondary : Colors.light.textSecondary,
           },
           spinnerColor: isDark ? "#FFFFFF" : "#11181C",
         };
@@ -174,9 +180,9 @@ export default function Button({
             borderColor: "rgba(239, 68, 68, 0.3)",
           },
           inlineTextStyle: {
-            color: "#EF4444",
+            color: isDark ? Colors.dark.danger : Colors.light.danger,
           },
-          spinnerColor: "#EF4444",
+          spinnerColor: isDark ? Colors.dark.danger : Colors.light.danger,
         };
       case "primary":
       default:
@@ -206,6 +212,10 @@ export default function Button({
       onPressIn={() => setIsPressed(true)}
       onPressOut={() => setIsPressed(false)}
       hitSlop={hitSlop}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={[
         variantStyle.inlineStyle,
         style,
@@ -228,6 +238,7 @@ export default function Button({
           {children}
           {title ? (
             <Text
+              maxFontSizeMultiplier={1.5}
               className={`${sizeStyle.text} ${variantStyle.text} ${textClassName} ${textStyles}`}
               style={[variantStyle.inlineTextStyle, textStyle]}
             >

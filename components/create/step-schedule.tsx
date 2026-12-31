@@ -8,7 +8,9 @@ import {
   View,
 } from 'react-native';
 
+import { IconButton } from '@/components/ui/icon-button';
 import { getContrastTextColor } from '@/constants/habit-colors';
+import { Colors } from '@/constants/theme';
 import {
   ChevronIcon,
   MoonIcon,
@@ -47,13 +49,13 @@ const FREQUENCY_LABELS: Record<string, string> = {
 };
 
 const WEEK_DAYS = [
-  { label: 'M', dayName: 'MON', value: 1 },
-  { label: 'T', dayName: 'TUE', value: 2 },
-  { label: 'W', dayName: 'WED', value: 3 },
-  { label: 'T', dayName: 'THU', value: 4 },
-  { label: 'F', dayName: 'FRI', value: 5 },
-  { label: 'S', dayName: 'SAT', value: 6 },
-  { label: 'S', dayName: 'SUN', value: 0 },
+  { label: 'M', dayName: 'MON', fullName: 'Monday', value: 1 },
+  { label: 'T', dayName: 'TUE', fullName: 'Tuesday', value: 2 },
+  { label: 'W', dayName: 'WED', fullName: 'Wednesday', value: 3 },
+  { label: 'T', dayName: 'THU', fullName: 'Thursday', value: 4 },
+  { label: 'F', dayName: 'FRI', fullName: 'Friday', value: 5 },
+  { label: 'S', dayName: 'SAT', fullName: 'Saturday', value: 6 },
+  { label: 'S', dayName: 'SUN', fullName: 'Sunday', value: 0 },
 ];
 
 export function StepSchedule({
@@ -120,10 +122,10 @@ export function StepSchedule({
     <View className="px-5 gap-6">
       <View className="gap-2.5">
         <View className="flex-row justify-between items-center mb-1">
-          <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-400 dark:text-neutral-500 pl-1">
+          <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-500 dark:text-neutral-400 pl-1">
             TIME OF DAY
           </Text>
-          <Text className="font-pregular text-xs text-neutral-400 dark:text-neutral-500">
+          <Text className="font-pregular text-xs text-neutral-500 dark:text-neutral-400">
             Select multiple if needed
           </Text>
         </View>
@@ -174,7 +176,7 @@ export function StepSchedule({
                   >
                     {card.label}
                   </Text>
-                  <Text className="font-pregular text-xs text-neutral-400 dark:text-neutral-500">
+                  <Text className="font-pregular text-xs text-neutral-500 dark:text-neutral-400">
                     {card.period}
                   </Text>
                 </View>
@@ -185,13 +187,20 @@ export function StepSchedule({
       </View>
 
       <View className="gap-2.5">
-        <Text className="font-pbold text-xs tracking-wider uppercase text-neutral-400 dark:text-neutral-500 pl-1">
-          FREQUENCY
+        <Text
+          accessibilityRole="header"
+          className="font-pbold text-xs tracking-wider uppercase pl-1"
+          style={{ color: isDark ? Colors.dark.textMuted : Colors.light.textMuted }}
+        >
+          Frequency
         </Text>
 
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={() => setIsFreqPickerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Frequency, ${FREQUENCY_LABELS[frequency] || 'Every day'}`}
+          accessibilityHint="Opens frequency options"
           className="flex-row items-center justify-between px-4 h-[52px] rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#1F2023]"
         >
           <Text className="font-psemibold text-base text-neutral-900 dark:text-neutral-100">
@@ -202,7 +211,7 @@ export function StepSchedule({
 
         {frequency === 'weekly' && (
           <View className="mt-2.5 gap-2.5 px-0.5">
-            <Text className="font-pmedium text-xs text-neutral-400 dark:text-neutral-500">
+            <Text className="font-pmedium text-xs text-neutral-500 dark:text-neutral-400">
               Select specific days of the week
             </Text>
             <View className="flex-row justify-between">
@@ -213,6 +222,10 @@ export function StepSchedule({
                     key={`${d.dayName}-${d.value}`}
                     activeOpacity={0.7}
                     onPress={() => handleToggleDay(d.value)}
+                    hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={d.fullName}
+                    accessibilityState={{ checked: isActive }}
                     style={{
                       backgroundColor: isActive
                         ? accentColor
@@ -245,33 +258,41 @@ export function StepSchedule({
                 Repeat every
               </Text>
               <View className="flex-row items-center gap-3">
-                <TouchableOpacity
-                  activeOpacity={0.7}
+                <IconButton
+                  size={40}
+                  disabled={interval <= 1}
                   onPress={() => {
                     Haptics.selectionAsync();
                     onChangeInterval(Math.max(1, interval - 1));
                   }}
-                  className="w-9 h-9 rounded-xl items-center justify-center bg-black/[0.05] dark:bg-white/[0.08]"
+                  accessibilityLabel="Fewer days"
+                  className="rounded-xl bg-black/[0.05] dark:bg-white/[0.08]"
                 >
                   <Text className="font-pbold text-lg text-neutral-900 dark:text-neutral-100">−</Text>
-                </TouchableOpacity>
+                </IconButton>
 
-                <Text style={{ color: accentColor }} className="font-pbold text-lg min-w-[24px] text-center">
+                <Text
+                  accessibilityLiveRegion="polite"
+                  accessibilityLabel={`Every ${interval} ${interval === 1 ? 'day' : 'days'}`}
+                  style={{ color: isDark ? Colors.dark.textPrimary : Colors.light.textPrimary }}
+                  className="font-pbold text-lg min-w-[24px] text-center"
+                >
                   {interval}
                 </Text>
 
-                <TouchableOpacity
-                  activeOpacity={0.7}
+                <IconButton
+                  size={40}
                   onPress={() => {
                     Haptics.selectionAsync();
                     onChangeInterval(interval + 1);
                   }}
-                  className="w-9 h-9 rounded-xl items-center justify-center bg-black/[0.05] dark:bg-white/[0.08]"
+                  accessibilityLabel="More days"
+                  className="rounded-xl bg-black/[0.05] dark:bg-white/[0.08]"
                 >
                   <Text className="font-pbold text-lg text-neutral-900 dark:text-neutral-100">+</Text>
-                </TouchableOpacity>
+                </IconButton>
 
-                <Text className="font-pmedium text-sm text-neutral-400 dark:text-neutral-500">
+                <Text className="font-pmedium text-sm" style={{ color: isDark ? Colors.dark.textMuted : Colors.light.textMuted }}>
                   {interval === 1 ? 'day' : 'days'}
                 </Text>
               </View>

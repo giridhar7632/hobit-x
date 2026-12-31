@@ -49,13 +49,13 @@ function TimePickerModalContent({ onClose, initialTime, onSave, accentColor }: T
     const bgModal = isDark ? 'bg-black/60' : 'bg-black/40';
     const bgCard = isDark ? 'bg-neutral-900' : 'bg-white';
     const textColor = isDark ? 'text-white' : 'text-black';
-    const mutedText = isDark ? 'text-neutral-500' : 'text-neutral-400';
+    const mutedText = isDark ? 'text-neutral-400' : 'text-neutral-500';
 
     return (
         <View className={`flex-1 justify-center items-center px-4 ${bgModal}`}>
             <View className={`w-full max-w-sm rounded-3xl p-6 ${bgCard}`}>
 
-                    <Text className={`text-lg font-pbold mb-6 ${textColor}`}>Set Time</Text>
+                    <Text className={`text-lg font-pbold mb-6 ${textColor}`}>Set time</Text>
 
                     <View className="flex-row justify-center items-center mb-8 gap-2">
 

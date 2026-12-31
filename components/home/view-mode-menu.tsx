@@ -10,7 +10,9 @@ import {
   View,
 } from 'react-native';
 
+import { IconButton } from '@/components/ui/icon-button';
 import { CardViewIcon, GridViewIcon, ListViewIcon, TickIcon } from '@/constants/icons';
+import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export type ViewMode = 'list' | 'grid' | 'card';
@@ -24,9 +26,9 @@ interface ViewModeMenuProps {
 }
 
 const OPTIONS: { id: ViewMode; label: string; icon: (props: any) => React.ReactElement }[] = [
-  { id: 'list', label: 'List View', icon: ListViewIcon },
-  { id: 'grid', label: 'Grid View', icon: GridViewIcon },
-  { id: 'card', label: 'Card View', icon: CardViewIcon },
+  { id: 'list', label: 'List', icon: ListViewIcon },
+  { id: 'grid', label: 'Grid', icon: GridViewIcon },
+  { id: 'card', label: 'Cards', icon: CardViewIcon },
 ];
 
 export function ViewModeMenu({
@@ -79,13 +81,15 @@ export function ViewModeMenu({
   return (
     <View ref={triggerRef} collapsable={false}>
       {/* Trigger Button */}
-      <TouchableOpacity
-        activeOpacity={0.7}
+      <IconButton
+        size={36}
         onPress={handleOpen}
-        className="w-9 h-9 rounded-xl items-center justify-center bg-black/[0.04] dark:bg-white/[0.08]"
+        accessibilityLabel={`Layout, ${OPTIONS.find((o) => o.id === viewMode)?.label ?? 'List'}`}
+        accessibilityHint="Changes how habits are shown"
+        className="rounded-xl bg-black/[0.04] dark:bg-white/[0.08]"
       >
         <CurrentIcon size={18} color={iconColor} />
-      </TouchableOpacity>
+      </IconButton>
 
       {/* Popover Modal */}
       <Modal
@@ -97,6 +101,7 @@ export function ViewModeMenu({
         <Pressable
           className="flex-1 bg-black/20"
           onPress={() => setIsOpen(false)}
+          accessibilityLabel="Close layout menu"
         >
           <View
             style={[
@@ -113,8 +118,12 @@ export function ViewModeMenu({
             ]}
             className="w-[190px] rounded-[18px] border border-black/[0.06] dark:border-white/[0.1] py-2 px-1 bg-white dark:bg-[#222326] overflow-hidden"
           >
-            <Text className="font-pbold text-[10px] tracking-wider uppercase text-neutral-400 dark:text-neutral-500 px-3.5 pt-1 pb-1.5">
-              LAYOUT
+            <Text
+              accessibilityRole="header"
+              className="font-pbold text-xs tracking-wider uppercase px-3.5 pt-1 pb-1.5"
+              style={{ color: isDark ? Colors.dark.textMuted : Colors.light.textMuted }}
+            >
+              Layout
             </Text>
 
             {OPTIONS.map((opt, i) => {
@@ -125,13 +134,16 @@ export function ViewModeMenu({
                   key={opt.id}
                   activeOpacity={0.7}
                   onPress={() => handleSelect(opt.id)}
-                  className={`flex-row items-center justify-between py-2.5 px-3 rounded-xl ${i < OPTIONS.length - 1 ? 'border-b border-black/[0.06] dark:border-white/[0.08]' : ''
+                  accessibilityRole="radio"
+                  accessibilityLabel={opt.label}
+                  accessibilityState={{ checked: isSelected }}
+                  className={`flex-row items-center justify-between min-h-[44px] px-3 rounded-xl ${i < OPTIONS.length - 1 ? 'border-b border-black/[0.06] dark:border-white/[0.08]' : ''
                     }`}
                 >
                   <View className="flex-row items-center gap-2.5">
                     <OptIcon
                       size={18}
-                      color={isSelected ? tintColor : isDark ? '#9BA1A6' : '#687076'}
+                      color={isSelected ? tintColor : isDark ? Colors.dark.textMuted : Colors.light.textMuted}
                     />
                     <Text
                       style={[

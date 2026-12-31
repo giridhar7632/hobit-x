@@ -11,6 +11,7 @@ import React, {
 import { AppState, AppStateStatus } from 'react-native';
 
 import { trackHabit } from '@/utils/actions';
+import { showErrorToast, showUndoToast } from '@/utils/toast';
 import {
     cancelScheduledNotification,
     refreshHabitNotifications,
@@ -29,7 +30,7 @@ interface TimerContextValue extends TimerState {
     startTimer: (habit: any) => void;
     pauseTimer: () => void;
     resumeTimer: () => void;
-    /** Stop timer without saving. Shows a discard prompt if time was already elapsed. */
+    /** Stop timer without saving. Shows an Undo toast if time was already elapsed. */
     cancelTimer: () => void;
     /** Save the current elapsed time. Evaluates the 50% threshold to decide Completed vs Partial. */
     saveTimer: (status?: 'Completed' | 'Partial') => Promise<void>;
@@ -150,7 +151,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
             }
         } catch (e: any) {
             console.error('Timer save error:', e);
-            Alert.alert('Error saving habit:', e.message);
+            showErrorToast("Couldn't save the session", e);
         }
     }, [cancelTimerNotifications, mutateOutbox, queryClient]);
 
@@ -211,11 +212,11 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
                 stopInterval();
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                 Alert.alert(
-                    'Overtime',
-                    'Are you still tracking this habit?',
+                    'Still going?',
+                    `You're past the planned time for ${h.name}.`,
                     [
                         {
-                            text: 'Yes, keep going',
+                            text: 'Keep going',
                             onPress: () => {
                                 // resume: adjust startTimestamp to account for elapsed
                                 const ts = Date.now() - capped * 1000;
@@ -227,8 +228,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
                             },
                         },
                         {
-                            text: 'No, save now',
-                            style: 'destructive',
+                            text: 'Save now',
                             onPress: () => {
                                 persistSave(capped, 'Completed', h).then(() => {
                                     clearTimerState();
@@ -315,56 +315,37 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     }, [scheduleNotifications, startInterval]);
 
     const cancelTimer = useCallback(() => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         const elapsed = secondsElapsedRef.current;
         const h = habitRef.current;
-
-        if (elapsed === 0 || !h) {
-            clearTimerState();
-            return;
-        }
-
-        // stop tick while prompt is shown
         const wasRunning = isRunningRef.current;
-        setIsRunning(false);
-        isRunningRef.current = false;
-        stopInterval();
 
-        Alert.alert(
-            'Cancel Session',
-            'Do you want to discard this session?',
-            [
-                {
-                    text: 'Keep going',
-                    style: 'cancel',
-                    onPress: () => {
-                        if (wasRunning) {
-                            const ts = Date.now() - elapsed * 1000;
-                            setStartTimestamp(ts);
-                            startTimestampRef.current = ts;
-                            setIsRunning(true);
-                            isRunningRef.current = true;
-                            startInterval();
-                        }
-                    },
-                },
-                {
-                    text: 'Discard',
-                    style: 'destructive',
-                    onPress: () => {
-                        cancelTimerNotifications();
-                        clearTimerState();
-                    },
-                },
-                {
-                    text: 'Save progress',
-                    onPress: () => {
-                        persistSave(elapsed, 'Partial', h).then(() => clearTimerState());
-                    },
-                },
-            ]
-        );
-    }, [clearTimerState, cancelTimerNotifications, persistSave, startInterval, stopInterval]);
+        cancelTimerNotifications();
+        clearTimerState();
+        if (elapsed === 0 || !h) return;
+
+        // Discard right away, but keep the session so Undo can bring it back.
+        showUndoToast({
+            message: `${h.name} session discarded`,
+            onCommit: () => {},
+            onUndo: () => {
+                if (habitRef.current) return; // another timer started meanwhile
+                setHabit(h);
+                habitRef.current = h;
+                setSecondsElapsed(elapsed);
+                secondsElapsedRef.current = elapsed;
+                const ts = Date.now() - elapsed * 1000;
+                setStartTimestamp(ts);
+                startTimestampRef.current = ts;
+                setIsRunning(wasRunning);
+                isRunningRef.current = wasRunning;
+                if (wasRunning) {
+                    scheduleNotifications(elapsed, h);
+                    startInterval();
+                }
+            },
+        });
+    }, [clearTimerState, cancelTimerNotifications, scheduleNotifications, startInterval]);
 
     const saveTimer = useCallback(async (status?: 'Completed' | 'Partial') => {
         const h = habitRef.current;

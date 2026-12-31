@@ -5,10 +5,10 @@ import {
   TextInput,
   TextInputProps,
   TextStyle,
-  useColorScheme,
   View,
   ViewStyle,
 } from "react-native";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 export type FormInputSize = "sm" | "md" | "lg" | "default";
 
