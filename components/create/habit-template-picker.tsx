@@ -134,7 +134,7 @@ export function HabitTemplatePicker({
               style={{
                 backgroundColor: isSelected ? chipBgActive : chipBgInactive,
               }}
-              className="px-4 py-2 rounded-full border border-black/[0.04] dark:border-white/[0.04] items-center justify-center flex-row gap-1.5"
+              className="px-4 min-h-[40px] rounded-xl border border-black/[0.04] dark:border-white/[0.04] items-center justify-center flex-row gap-1.5"
             >
               <Text
                 style={{ color: isSelected ? chipTextActive : chipTextInactive }}

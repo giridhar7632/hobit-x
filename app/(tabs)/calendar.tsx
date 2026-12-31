@@ -32,7 +32,7 @@ function formatISODate(year: number, month: number, day: number): string {
 
 type DayProgress = 'all' | 'some' | 'none';
 
-/** Dot that differs by shape as well as color: filled, ring with a center, or empty ring. */
+/** Dot that differs by shape as well as color: filled (all), ring with a center (some), or empty ring (none). */
 function ProgressDot({ progress, color, mutedColor }: { progress: DayProgress; color: string; mutedColor: string }) {
   const size = 8;
   const round = { width: size, height: size, borderRadius: size / 2, alignItems: 'center' as const, justifyContent: 'center' as const };

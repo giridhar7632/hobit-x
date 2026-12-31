@@ -221,7 +221,7 @@ export function IconPickerModal({
                   Haptics.selectionAsync().catch(() => { });
                   setActiveCategory('ALL');
                 }}
-                className="px-4 py-2 rounded-full border border-black/[0.04] dark:border-white/[0.04] items-center justify-center flex-row gap-1.5"
+                className="px-4 min-h-[40px] rounded-xl border border-black/[0.04] dark:border-white/[0.04] items-center justify-center flex-row gap-1.5"
                 style={{ backgroundColor: activeCategory === 'ALL' ? chipBgActive : chipBgInactive }}
               >
                 <Text
@@ -250,7 +250,7 @@ export function IconPickerModal({
                       Haptics.selectionAsync().catch(() => { });
                       setActiveCategory(cat.title);
                     }}
-                    className="px-4 py-2 rounded-full border border-black/[0.04] dark:border-white/[0.04] items-center justify-center flex-row gap-1.5"
+                    className="px-4 min-h-[40px] rounded-xl border border-black/[0.04] dark:border-white/[0.04] items-center justify-center flex-row gap-1.5"
                     style={{ backgroundColor: isSelected ? chipBgActive : chipBgInactive }}
                   >
                     <Text

@@ -298,7 +298,7 @@ export default function HabitScreen() {
               onPress={isRunning ? pauseTimer : resumeTimer}
               accessibilityRole="button"
               accessibilityLabel={isRunning ? 'Pause timer' : 'Resume timer'}
-              className="flex-row items-center gap-1.5 px-5 min-h-[44px] rounded-full mt-3 shadow-sm"
+              className="flex-row items-center gap-1.5 px-5 min-h-[44px] rounded-[14px] mt-3 shadow-sm"
               style={{
                 backgroundColor: theme.cardAlt,
                 borderWidth: 1,
