@@ -223,15 +223,6 @@ export default function HabitScreen() {
     }
   };
 
-  const headerButtonStyle = {
-    backgroundColor: isDark ? 'rgba(30,30,35,0.85)' : '#FFFFFF',
-    elevation: 3,
-    shadowColor: '#000000',
-    shadowOpacity: 0.08,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 8,
-  };
-
   const openEdit = () => {
     Haptics.selectionAsync();
     router.push(`/habits/edit?id=${habitId}`);
@@ -251,8 +242,7 @@ export default function HabitScreen() {
               else router.replace('/(tabs)/habits');
             }}
             accessibilityLabel="Back"
-            className="rounded-full"
-            style={headerButtonStyle}
+            variant="elevated"
           >
             <ChevronIcon direction="left" size={20} color={textColor} />
           </IconButton>
@@ -373,8 +363,8 @@ export default function HabitScreen() {
             <IconButton
               onPress={openEdit}
               accessibilityLabel="Edit habit"
-              className="rounded-full"
-              style={{ backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F2F4F7' }}
+              variant="tonal"
+              tint={accentColor}
             >
               <EditIcon size={18} color={readableAccent} />
             </IconButton>
@@ -509,7 +499,7 @@ export default function HabitScreen() {
                           {entry.actual_time_minutes}m
                         </Text>
                       ) : null}
-                      <IconButton onPress={() => onDeleteEntry(entry)} accessibilityLabel={`Delete entry, ${label}, ${when}`}>
+                      <IconButton variant="plain" onPress={() => onDeleteEntry(entry)} accessibilityLabel={`Delete entry, ${label}, ${when}`}>
                         <BinIcon size={16} color={theme.danger} />
                       </IconButton>
                     </View>

@@ -86,7 +86,7 @@ export function ViewModeMenu({
         onPress={handleOpen}
         accessibilityLabel={`Layout, ${OPTIONS.find((o) => o.id === viewMode)?.label ?? 'List'}`}
         accessibilityHint="Changes how habits are shown"
-        className="rounded-xl bg-black/[0.04] dark:bg-white/[0.08]"
+        variant="neutral"
       >
         <CurrentIcon size={18} color={iconColor} />
       </IconButton>

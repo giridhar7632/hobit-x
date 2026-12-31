@@ -266,7 +266,7 @@ export function StepSchedule({
                     onChangeInterval(Math.max(1, interval - 1));
                   }}
                   accessibilityLabel="Fewer days"
-                  className="rounded-xl bg-black/[0.05] dark:bg-white/[0.08]"
+                  variant="neutral"
                 >
                   <Text className="font-pbold text-lg text-neutral-900 dark:text-neutral-100">−</Text>
                 </IconButton>
@@ -287,7 +287,7 @@ export function StepSchedule({
                     onChangeInterval(interval + 1);
                   }}
                   accessibilityLabel="More days"
-                  className="rounded-xl bg-black/[0.05] dark:bg-white/[0.08]"
+                  variant="neutral"
                 >
                   <Text className="font-pbold text-lg text-neutral-900 dark:text-neutral-100">+</Text>
                 </IconButton>

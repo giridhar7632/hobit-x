@@ -30,7 +30,7 @@ export function TimerControls({ habit, color, background, stopColor, compact }: 
         wide={!compact}
         onPress={isRunning ? pauseTimer : resumeTimer}
         accessibilityLabel={`${isRunning ? 'Pause' : 'Resume'} ${habit.name} timer`}
-        style={{ backgroundColor: background, borderRadius: 10, paddingHorizontal: compact ? 0 : 12 }}
+        background={background}
       >
         {compact ? (
           isRunning ? <PauseIcon size={14} color={color} /> : <PlayIcon size={14} color={color} />
@@ -46,7 +46,7 @@ export function TimerControls({ habit, color, background, stopColor, compact }: 
         wide={!compact}
         onPress={cancelTimer}
         accessibilityLabel={`Stop ${habit.name} timer without saving`}
-        style={{ backgroundColor: 'rgba(239,68,68,0.15)', borderRadius: 10, paddingHorizontal: compact ? 0 : 12 }}
+        variant="danger"
       >
         {compact ? (
           <StopIcon size={13} color={stopColor} />
@@ -74,7 +74,7 @@ export function StartTimerButton({ habit, color, background }: StartTimerButtonP
       wide
       onPress={() => startTimer(habit)}
       accessibilityLabel={`Start ${habit.name} timer`}
-      style={{ backgroundColor: background, borderRadius: 12, paddingHorizontal: 12 }}
+      background={background}
     >
       <Text maxFontSizeMultiplier={1.3} className="font-psemibold text-xs" style={{ color }}>
         Start

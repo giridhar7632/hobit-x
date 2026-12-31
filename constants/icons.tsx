@@ -492,12 +492,15 @@ const ICON_MAP: Record<string, React.ComponentType<IconProps>> = {
 	WifiIcon,
 };
 
+/** Older habits stored this emoji as their icon; it renders as the default icon. */
+const LEGACY_SPROUT_EMOJI = "\u{1F331}";
+
 export function renderHabitIcon(
 	iconName: string | null | undefined,
 	color: string = "#1C1C1E",
 	size: number = 24
 ): React.ReactNode {
-	if (!iconName || iconName === "🌱") {
+	if (!iconName || iconName === LEGACY_SPROUT_EMOJI) {
 		return <SparklesIcon color={color} size={size} />;
 	}
 	const IconComponent = ICON_MAP[iconName];

@@ -199,9 +199,13 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   iconWrapper: {
+    // Fixed height so the radius is exactly half: a clean pill on every platform.
+    height: 32,
+    minWidth: 56,
     paddingHorizontal: 16,
-    paddingVertical: 4,
-    borderRadius: 20,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },

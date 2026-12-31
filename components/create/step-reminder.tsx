@@ -291,13 +291,8 @@ export function StepReminder({
                   size={32}
                   onPress={handleAddTime}
                   accessibilityLabel="Add a reminder time"
-                  style={{
-                    borderWidth: 1,
-                    borderColor: `${accentColor}50`,
-                    backgroundColor: isDark ? `${accentColor}18` : `${accentColor}10`,
-                    borderRadius: 12,
-                    paddingHorizontal: 12,
-                  }}
+                  variant="tonal"
+                  tint={accentColor}
                 >
                   <Text style={{ color: theme.textPrimary }} className="font-pbold text-xs">
                     + Add time
@@ -342,7 +337,7 @@ export function StepReminder({
                         size={32}
                         onPress={() => handleRemoveTime(idx)}
                         accessibilityLabel={`Remove reminder at ${formattedTime}`}
-                        className="rounded-full bg-black/[0.04] dark:bg-white/[0.06]"
+                        variant="neutral"
                       >
                         <CancelIcon size={14} color={theme.textMuted} />
                       </IconButton>

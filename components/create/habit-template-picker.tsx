@@ -14,7 +14,8 @@ import {
   HabitTemplate,
   TEMPLATE_CATEGORIES,
 } from '@/constants/habit-templates';
-import { ChevronIcon, PlusIcon, renderHabitIcon } from '@/constants/icons';
+import { ChevronIcon, PlusIcon, renderHabitIcon, SparklesIcon } from '@/constants/icons';
+import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { getHabits } from '@/utils/actions';
 
@@ -211,14 +212,16 @@ export function HabitTemplatePicker({
           })
         ) : (
           <View className="p-6 items-center justify-center rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-white/5">
-            <Text className="text-2xl mb-2">✨</Text>
+            <View className="mb-2" importantForAccessibility="no-hide-descendants">
+              <SparklesIcon size={24} color={isDark ? Colors.dark.textMuted : Colors.light.textMuted} />
+            </View>
             <Text className="text-sm font-psemibold text-neutral-800 dark:text-neutral-200 text-center mb-1">
               All habits added
             </Text>
             <Text className="text-xs font-pregular text-neutral-500 dark:text-neutral-400 text-center">
               {selectedCategory === 'All'
-                ? 'You have already added all available templates!'
-                : `You have already added all habits from the ${selectedCategory} category.`}
+                ? "You've added every template in this list."
+                : `You've added every ${selectedCategory} template.`}
             </Text>
           </View>
         )}

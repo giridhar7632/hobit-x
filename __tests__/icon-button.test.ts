@@ -1,4 +1,4 @@
-import { hitSlopFor, MIN_TOUCH_TARGET } from '@/components/ui/icon-button';
+import { hitSlopFor, iconButtonRadius, MIN_TOUCH_TARGET } from '@/components/ui/icon-button';
 import { formatActiveTime } from '@/utils/time-format';
 
 describe('hitSlopFor', () => {
@@ -17,5 +17,14 @@ describe('formatActiveTime', () => {
     expect(formatActiveTime(45)).toBe('45s');
     expect(formatActiveTime(120)).toBe('2 min');
     expect(formatActiveTime(750)).toBe('12m 30s');
+  });
+});
+
+describe('iconButtonRadius', () => {
+  it('is a rounded square, never more than half the height', () => {
+    for (const size of [28, 32, 36, 40, 44]) {
+      expect(iconButtonRadius(size)).toBeLessThan(size / 2);
+      expect(iconButtonRadius(size)).toBeLessThanOrEqual(12);
+    }
   });
 });

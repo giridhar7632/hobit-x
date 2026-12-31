@@ -14,8 +14,8 @@ import { VIEW_MODE_STORAGE_KEY, ViewMode, ViewModeMenu } from '@/components/home
 import Button from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { FONTS } from '@/constants/fonts';
-import { getContrastTextColor } from '@/constants/habit-colors';
-import { CancelIcon, PlusIcon } from '@/constants/icons';
+import { getContrastTextColor, getReadableAccentColor } from '@/constants/habit-colors';
+import { CancelIcon, PlusIcon, SproutIcon } from '@/constants/icons';
 import { useAuth } from '@/context/auth-context';
 import { useAppTheme } from '@/context/theme-context';
 import { useHabitTracking } from '@/hooks/use-habit-tracking';
@@ -230,9 +230,12 @@ export default function HabitsScreen() {
             </View>
           ) : totalCount === 0 ? (
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyEmoji} accessibilityElementsHidden importantForAccessibility="no">
-                🌱
-              </Text>
+              <View
+                style={[styles.emptyIcon, { backgroundColor: `${activeColor.accent}1F` }]}
+                importantForAccessibility="no-hide-descendants"
+              >
+                <SproutIcon size={30} color={getReadableAccentColor(activeColor.id, theme.isDark)} />
+              </View>
               <Text accessibilityRole="header" style={[styles.emptyTitle, { color: theme.textPrimary }]}>
                 {hasAnyHabits ? 'Nothing scheduled' : 'Start your first habit'}
               </Text>
@@ -284,7 +287,15 @@ const styles = StyleSheet.create({
   habitsArea: { flex: 1 },
   centerContainer: { marginTop: 40, alignItems: 'center' },
   emptyContainer: { marginTop: 40, alignItems: 'center', paddingHorizontal: 36 },
-  emptyEmoji: { fontSize: 48, marginBottom: 16 },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
   emptyTitle: { fontFamily: FONTS.bold, fontSize: 18, textAlign: 'center', marginBottom: 6 },
   emptyDesc: { fontFamily: FONTS.regular, fontSize: 14, textAlign: 'center', lineHeight: 20 },
   sectionHeaderRow: {

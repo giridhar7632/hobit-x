@@ -29,6 +29,8 @@ export const Colors = {
     /** Disabled text. Exempt from contrast rules, never use for content. */
     textDisabled: '#A3A9B0',
     border: 'rgba(0,0,0,0.08)',
+    /** Background of neutral icon buttons and chips. */
+    control: 'rgba(0,0,0,0.05)',
     danger: '#C62828',
     success: '#047857',
     warning: '#A04A08',
@@ -48,6 +50,7 @@ export const Colors = {
     textMuted: '#9BA1A6',
     textDisabled: '#5C6166',
     border: 'rgba(255,255,255,0.08)',
+    control: 'rgba(255,255,255,0.08)',
     danger: '#F87171',
     success: '#34D399',
     warning: '#FBBF24',

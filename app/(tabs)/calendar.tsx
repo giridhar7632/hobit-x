@@ -9,7 +9,7 @@ import { CompletionIndicator } from '@/components/home/completion-indicator';
 import { IconButton } from '@/components/ui/icon-button';
 import { FONTS } from '@/constants/fonts';
 import { getContrastTextColor, getHabitColor, getReadableAccentColor } from '@/constants/habit-colors';
-import { ChevronIcon, ClockIcon, FlameIcon, renderHabitIcon } from '@/constants/icons';
+import { CalendarIcon, ChevronIcon, ClockIcon, FlameIcon, renderHabitIcon } from '@/constants/icons';
 import { useAppTheme } from '@/context/theme-context';
 import { useHabitTracking } from '@/hooks/use-habit-tracking';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -32,18 +32,19 @@ function formatISODate(year: number, month: number, day: number): string {
 
 type DayProgress = 'all' | 'some' | 'none';
 
-/** Dot that differs by shape as well as color: filled, half, or ring. */
+/** Dot that differs by shape as well as color: filled, ring with a center, or empty ring. */
 function ProgressDot({ progress, color, mutedColor }: { progress: DayProgress; color: string; mutedColor: string }) {
-  const size = 7;
-  if (progress === 'all') return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
+  const size = 8;
+  const round = { width: size, height: size, borderRadius: size / 2, alignItems: 'center' as const, justifyContent: 'center' as const };
+  if (progress === 'all') return <View style={[round, { backgroundColor: color }]} />;
   if (progress === 'some') {
     return (
-      <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: color, overflow: 'hidden' }}>
-        <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: size / 2, backgroundColor: color }} />
+      <View style={[round, { borderWidth: 1.5, borderColor: color }]}>
+        <View style={{ width: 3, height: 3, borderRadius: 1.5, backgroundColor: color }} />
       </View>
     );
   }
-  return <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: mutedColor }} />;
+  return <View style={[round, { borderWidth: 1.5, borderColor: mutedColor }]} />;
 }
 
 export default function CalendarScreen() {
@@ -167,28 +168,22 @@ export default function CalendarScreen() {
               size={36}
               onPress={jumpToToday}
               accessibilityLabel="Go to today"
-              style={{
-                paddingHorizontal: 14,
-                borderRadius: 18,
-                borderWidth: 1,
-                backgroundColor: isDark ? '#2C2C2E' : '#F2F2F7',
-                borderColor: theme.border,
-              }}
+              variant="tonal"
             >
-              <Text style={[styles.todayJumpBtnText, { color: getReadableAccentColor(activeColor.id, isDark) }]}>Today</Text>
+              <Text style={[styles.todayJumpBtnText, { color: theme.textPrimary }]}>Today</Text>
             </IconButton>
           )}
         </View>
 
         <View style={[styles.calendarCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={styles.monthHeaderRow}>
-            <IconButton onPress={() => changeMonth(-1)} disabled={!canGoPrev} accessibilityLabel="Previous month">
+            <IconButton variant="neutral" size={36} onPress={() => changeMonth(-1)} disabled={!canGoPrev} accessibilityLabel="Previous month">
               <ChevronIcon direction="left" size={20} color={theme.textPrimary} />
             </IconButton>
             <Text accessibilityRole="header" style={[styles.monthTitleText, { color: theme.textPrimary }]}>
               {MONTH_NAMES[currentMonthIndex]} {currentYear}
             </Text>
-            <IconButton onPress={() => changeMonth(1)} disabled={!canGoNext} accessibilityLabel="Next month">
+            <IconButton variant="neutral" size={36} onPress={() => changeMonth(1)} disabled={!canGoNext} accessibilityLabel="Next month">
               <ChevronIcon direction="right" size={20} color={theme.textPrimary} />
             </IconButton>
           </View>
@@ -315,9 +310,9 @@ export default function CalendarScreen() {
             </View>
           ) : dayDetails.length === 0 ? (
             <View style={[styles.emptyDayCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-              <Text style={styles.emptyEmoji} importantForAccessibility="no">
-                🍃
-              </Text>
+              <View style={[styles.emptyIcon, { backgroundColor: theme.control }]} importantForAccessibility="no-hide-descendants">
+                <CalendarIcon size={20} color={theme.textMuted} />
+              </View>
               <Text style={[styles.emptyDayTitle, { color: theme.textPrimary }]}>
                 {isPastSelected ? 'Nothing was scheduled' : 'Nothing scheduled'}
               </Text>
@@ -404,7 +399,7 @@ export default function CalendarScreen() {
                         size={32}
                         onPress={() => track(habitForDay, selectedDate, 'Skipped')}
                         accessibilityLabel={`Skip ${item.habit.name} on ${formattedSelectedDate}`}
-                        style={{ paddingHorizontal: 10, borderRadius: 10, backgroundColor: theme.cardAlt }}
+                        variant="neutral"
                       >
                         <Text className="font-psemibold text-xs" style={{ color: theme.textSecondary }}>
                           Skip
@@ -470,12 +465,14 @@ const styles = StyleSheet.create({
     width: 42,
     height: 46,
     borderRadius: 12,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     paddingTop: 3,
   },
   dayNumberText: { fontFamily: FONTS.medium, fontSize: 15 },
-  indicatorContainer: { height: 9, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  indicatorContainer: { height: 10, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
   legendRow: { flexDirection: 'row', justifyContent: 'center', gap: 14, marginTop: 10 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendText: { fontFamily: FONTS.medium, fontSize: 12 },
@@ -488,7 +485,15 @@ const styles = StyleSheet.create({
   timeBadgeText: { fontFamily: FONTS.semibold, fontSize: 12 },
   loadingContainer: { paddingVertical: 32, alignItems: 'center' },
   emptyDayCard: { padding: 24, borderRadius: 18, alignItems: 'center', borderWidth: 1, marginTop: 4 },
-  emptyEmoji: { fontSize: 32, marginBottom: 8 },
+  emptyIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
   emptyDayTitle: { fontFamily: FONTS.bold, fontSize: 15, marginBottom: 4 },
   emptyDaySubtitle: { fontFamily: FONTS.regular, fontSize: 14, textAlign: 'center' },
 });

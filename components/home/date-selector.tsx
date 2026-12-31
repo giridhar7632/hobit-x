@@ -59,7 +59,8 @@ export function DateSelector({ selectedDate, onSelectDate, tintColor = '#4655E0'
               size={28}
               onPress={goToday}
               accessibilityLabel="Go to today"
-              style={{ paddingHorizontal: 10, borderRadius: 14, backgroundColor: theme.isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)' }}
+              variant="tonal"
+              tint={tintColor}
             >
               <Text maxFontSizeMultiplier={1.3} className="text-xs font-psemibold" style={{ color: theme.textSecondary }}>
                 Today
@@ -76,8 +77,7 @@ export function DateSelector({ selectedDate, onSelectDate, tintColor = '#4655E0'
               setWeekOffset((w) => w - 1);
             }}
             accessibilityLabel="Previous week"
-            className="rounded-full"
-            style={{ backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }}
+            variant="neutral"
           >
             <ChevronIcon direction="left" size={14} color={theme.textMuted} />
           </IconButton>
@@ -89,8 +89,7 @@ export function DateSelector({ selectedDate, onSelectDate, tintColor = '#4655E0'
               setWeekOffset((w) => Math.min(0, w + 1));
             }}
             accessibilityLabel="Next week"
-            className="rounded-full"
-            style={{ backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }}
+            variant="neutral"
           >
             <ChevronIcon direction="right" size={14} color={theme.textMuted} />
           </IconButton>
@@ -124,8 +123,11 @@ export function DateSelector({ selectedDate, onSelectDate, tintColor = '#4655E0'
                 borderColor: item.isToday && !isSelected ? tintColor : 'transparent',
                 borderWidth: item.isToday && !isSelected ? 1.5 : 0,
                 opacity: item.isFuture ? 0.55 : 1,
+                borderRadius: 16,
+                borderCurve: 'continuous',
+                overflow: 'hidden',
               }}
-              className="w-[13%] min-h-[60px] rounded-2xl items-center justify-center py-2"
+              className="w-[13%] min-h-[60px] items-center justify-center py-2"
             >
               <Text
                 maxFontSizeMultiplier={1.2}
