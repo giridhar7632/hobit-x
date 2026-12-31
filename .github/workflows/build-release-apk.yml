@@ -15,9 +15,10 @@ jobs:
     env:
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      APK_NAME: hobit-app.apk
 
     steps:
-      - name: Checkout Code
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -37,30 +38,46 @@ jobs:
         with:
           packages: "platform-tools"
 
-      - name: Setup Gradle Cache
+      - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Install Project Dependencies
+      # .npmrc sets legacy-peer-deps, which jest-expo needs on React Native 0.86.2.
+      - name: Install dependencies
         run: npm ci
 
-      - name: Expo Prebuild
-        run: |
-          rm -rf android
-          npx expo prebuild --platform android
+      - name: Run tests
+        run: npm test -- --ci
 
-      - name: Increase Gradle JVM Memory
+      - name: Expo prebuild
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Increase Gradle JVM memory
         run: |
           sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError/' android/gradle.properties
 
-      - name: Build Android Release APK
-        run: |
-          cd android
-          ./gradlew assembleRelease --no-daemon
+      - name: Build release APK (arm64-v8a)
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
 
-      - name: Create Release and Attach APK
+      - name: Rename APK
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          if [ -z "$APK" ]; then echo "No APK produced"; exit 1; fi
+          cp "$APK" "$APK_NAME"
+          ls -lh "$APK_NAME"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hobit-app
+          path: ${{ env.APK_NAME }}
+          if-no-files-found: error
+
+      - name: Create release and attach APK
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/release/app-release.apk
+          files: ${{ env.APK_NAME }}
           name: Release ${{ github.ref_name }}
           draft: false
           prerelease: false
